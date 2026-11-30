@@ -613,7 +613,7 @@ function updateReadouts(plan, subs) {
   if ($('faceTagOS')) $('faceTagOS').classList.toggle('active', !isOD);
 
   const note = $('hetCompareNote');
-  note.textContent = `TG-129 Heterogeneity corrected dose @ Rx depth is ${plan.comsPointsHet.rx.toFixed(1)} Gy (${plan.hetVsTg43Pct.toFixed(1)}% vs TG-43U1)`;
+  note.textContent = `TG-129 Heterogeneity corrected dose (6711-based) @ Rx depth is ${plan.comsPointsHet.rx.toFixed(1)} Gy (${plan.hetVsTg43Pct.toFixed(1)}% vs TG-43U1)`;
   if ($('pddChartTitle')) {
     $('pddChartTitle').textContent = 'Central-Axis Depth-Dose (TG-43U1 vs TG-129)';
   }

@@ -253,7 +253,7 @@ export async function generateComsPdfReport({
   doc.text('Reference Point (0 mm = Inner Sclera)', colX[0] + 2, y + 5.0);
   doc.text('TG-43U1 Dose (Gy)', colX[1] + 2, y + 5.0);
   doc.text('Dose Rate (cGy/hr)', colX[2] + 2, y + 5.0);
-  doc.text('TG-129 Hetero (Gy)', colX[3] + 2, y + 5.0);
+  doc.text('TG-129 Hetero (Gy)*', colX[3] + 2, y + 5.0);
   y += 7.2;
 
   const refRows = [
@@ -290,8 +290,8 @@ export async function generateComsPdfReport({
   doc.setFontSize(8.8);
   doc.setTextColor(51, 65, 85);
   const sec4Note = state.medium === 'tg129_het'
-    ? 'TG-129 Heterogeneity-Corrected Dose Active (Silastic carrier + Modulay gold alloy backing + lip collimation)'
-    : `TG-129 Heterogeneity corrected dose @ Rx (${plan.rxDepthMm.toFixed(1)} mm) is ${plan.comsPointsHet.rx.toFixed(1)} Gy (${plan.hetVsTg43Pct.toFixed(1)}% vs TG-43U1)`;
+    ? '*TG-129 Heterogeneity-Corrected Dose (Model 6711-based HCF: Silastic carrier + Modulay gold backing)'
+    : `*TG-129 Heterogeneity corrected dose (Model 6711-based HCF) @ Rx (${plan.rxDepthMm.toFixed(1)} mm) is ${plan.comsPointsHet.rx.toFixed(1)} Gy (${plan.hetVsTg43Pct.toFixed(1)}% vs TG-43U1)`;
   doc.text(sec4Note, margin + 1, y);
 
   // 5. Clinical QA Sign-Off Boxes
@@ -484,7 +484,7 @@ export async function generateComsPdfReport({
   y = drawSectionTitle('10. Cumulative DVH & Central-Axis Depth-Dose (PDD)', y);
   const chartH = 102;
   drawFigureBox(margin, y, halfW, chartH, snapshots.imgDvh, 'Cumulative Dose-Volume Histogram (Tumor & OARs)');
-  drawFigureBox(margin + halfW + 4, y, halfW, chartH, snapshots.imgPdd, 'Central-Axis Depth-Dose: TG-43U1 vs TG-129 Hetero');
+  drawFigureBox(margin + halfW + 4, y, halfW, chartH, snapshots.imgPdd, 'Central-Axis Depth-Dose: TG-43U1 vs TG-129 Hetero (6711-based)');
 
   const blob = doc.output('blob');
   const url = URL.createObjectURL(blob);
