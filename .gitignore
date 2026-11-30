@@ -1,6 +1,16 @@
 # Exclude clinical / test order form PDFs (prevent accidental PHI or institutional form upload)
 *.pdf
 
+# Local-only dev notes, AI guidelines, reference HTML & local server launchers
+GEMINI.md
+CHANGELOG.md
+SESSION_SUMMARY_*.md
+Eyeplaque 2nd check TG43 v6.0_Fixed.html
+start_tps.bat
+serve.ps1
+serve.mjs
+test_physics.mjs
+
 # OS / Editor clutter
 desktop.ini
 Thumbs.db
