@@ -30,16 +30,25 @@
       </div>
 
       <div class="topbar-controls">
-        <button class="btn btn-accent-outline" id="loadExampleBtn"
-                data-tip-title="Load Clinical Example"
-                data-tip-sub="OD Juxtapapillary Melanoma · 16 mm Notched COMS · 85 Gy">
-          Load Example
-        </button>
-        <button class="btn btn-secondary" id="resetPlanBtn"
-                data-tip-title="Reset Plan"
-                data-tip-sub="Clear current inputs and return to Stand-By">
-          Reset
-        </button>
+        <div class="topbar-btn-stack">
+          <div class="topbar-btn-row">
+            <button class="btn btn-accent-outline" id="loadExampleBtn"
+                    data-tip-title="Load Clinical Example"
+                    data-tip-sub="OD Juxtapapillary Melanoma · 16 mm Notched COMS · 85 Gy">
+              Load Example
+            </button>
+            <button class="btn btn-secondary" id="resetPlanBtn"
+                    data-tip-title="Reset Plan"
+                    data-tip-sub="Clear current inputs and return to Stand-By">
+              Reset
+            </button>
+          </div>
+          <a href="physics-reference.html" target="_blank" rel="noopener" class="topbar-physics-link"
+             data-tip-title="Physics Parameters Reference"
+             data-tip-sub="Opens new tab with live TG-43U1 tables, TG-129 HCF, COMS seed coordinates &amp; eye geometry">
+            Physics Parameters ↗
+          </a>
+        </div>
         <button class="btn btn-primary" id="exportReportBtn"
                 data-tip-title="Generate 4-Page Pre-Treatment PDF"
                 data-tip-sub="Opens Letter-size clinical planning report in a new tab">
