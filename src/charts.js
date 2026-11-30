@@ -1,0 +1,1733 @@
+/**
+ * 2D Clinical Visualization Canvases for COMS Eye Plaque 3D Web TPS:
+ *   1. PlaqueLoaderCanvas    : Interactive Plaque Simulator-style COMS Plaque Face & Seed Slot Editor
+ *   2. FundusMapCanvas       : Interactive Polar Retinal / Fundus Map (Post | Ant + Retinal Isodoses)
+ *   3. MeridionalSliceCanvas : Zoomable 2D Meridional Dose Cross-Section (% | Gy + OAR Projections)
+ *   4. DvhChartCanvas        : Cumulative Dose-Volume Histogram (Tumor + OARs)
+ *   5. PddChartCanvas        : Central-Axis Depth-Dose Curve (TG-43 Water vs TG-129 Hetero)
+ */
+
+import { EYE_ANATOMY, clockAndLimbusToNormal, getOpticDiscNormal, buildLocalFrameFromNormal, worldToPlaqueLocal, plaqueLocalToWorld, evaluateTumorProfile } from './eyeModel.js';
+import { COMS_REF_POINTS, COMS_RX_POINT_COLOR } from './physics.js';
+import { doseColorRGBA } from './viewport3d.js';
+
+const DEG2RAD = Math.PI / 180;
+
+function prepareCanvas(canvas) {
+  const rect = canvas.getBoundingClientRect();
+  const isOffscreen = rect.width < 10 || rect.height < 10;
+  const dpr = isOffscreen ? (Number(canvas.dataset?.pdfDpr) || 2) : Math.min(window.devicePixelRatio || 1, 2);
+  const w = isOffscreen ? Math.max(120, Math.round((canvas.width || 640) / dpr)) : Math.max(120, Math.floor(rect.width));
+  const h = isOffscreen ? Math.max(100, Math.round((canvas.height || 640) / dpr)) : Math.max(100, Math.floor(rect.height));
+  if (!isOffscreen && (canvas.width !== w * dpr || canvas.height !== h * dpr)) {
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, w, h };
+}
+
+/**
+ * 1. Interactive COMS Plaque Face & Seed Loading Editor (Plaque Simulator style)
+ * Click any numbered seed slot to toggle ON/OFF (partial seed loading).
+ */
+export class PlaqueLoaderCanvas {
+  constructor(canvas, onToggleSeed) {
+    this.canvas = canvas;
+    this.onToggleSeed = onToggleSeed;
+    this._hitTargets = [];
+    this._hoverId = null;
+    this._lastParams = null;
+
+    canvas.addEventListener('pointermove', (e) => {
+      const id = this._findHit(e);
+      if (id !== this._hoverId) {
+        this._hoverId = id;
+        canvas.style.cursor = id !== null ? 'pointer' : 'default';
+        if (this._lastParams) this.render(this._lastParams);
+      }
+    });
+
+    canvas.addEventListener('pointerleave', () => {
+      if (this._hoverId !== null) {
+        this._hoverId = null;
+        canvas.style.cursor = 'default';
+        if (this._lastParams) this.render(this._lastParams);
+      }
+    });
+
+    canvas.addEventListener('click', (e) => {
+      const id = this._findHit(e);
+      if (id !== null && this.onToggleSeed) {
+        this.onToggleSeed(id);
+      }
+    });
+  }
+
+  _findHit(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    for (const t of this._hitTargets) {
+      if (Math.hypot(mx - t.x, my - t.y) <= t.r) return t.id;
+    }
+    return null;
+  }
+
+  render(params) {
+    this._lastParams = params;
+    const { plaqueSize, isNotched, doseField, dataset, rotationDeg = 0 } = params;
+    const { ctx, w, h } = prepareCanvas(this.canvas);
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, w, h);
+
+    const cx = w * 0.5;
+    const cy = params.forPdf ? h * 0.5 : h * 0.535;
+    const maxR = Math.min(w, h) * (params.forPdf ? 0.41 : 0.385);
+    const halfDia = plaqueSize * 0.5;
+    const lipWallMm = 0.65; // Official 0.5 mm gold alloy lip + bevel outside Silastic carrier
+    const outerR = halfDia + lipWallMm;
+    const sc = maxR / (outerR + 1.45);
+    const notchAllowed = isNotched && plaqueSize >= 12;
+
+    // Draw realistic COMS suture lugs (4 for 10 mm, 6 for 12-22 mm) as seamless rounded-trapezoid tabs
+    const lugAnglesDeg = plaqueSize === 10
+      ? [112, 160, 200, 248]
+      : [100, 132, 164, 196, 228, 260];
+
+    const grad = ctx.createRadialGradient(cx - maxR * 0.18, cy - maxR * 0.18, 4, cx, cy, (outerR + 1.5) * sc);
+    grad.addColorStop(0, '#fef08a');
+    grad.addColorStop(0.7, '#facc15');
+    grad.addColorStop(1, '#d97706');
+
+    const drawLugPath = (c, baseW, tipW, reach, cornerR) => {
+      c.beginPath();
+      c.moveTo(-baseW, -0.35 * sc);
+      c.lineTo(baseW, -0.35 * sc);
+      c.lineTo(tipW, reach - cornerR);
+      c.quadraticCurveTo(tipW, reach, tipW - cornerR, reach);
+      c.lineTo(-(tipW - cornerR), reach);
+      c.quadraticCurveTo(-tipW, reach, -tipW, reach - cornerR);
+      c.closePath();
+    };
+
+    const lugBaseW = Math.max(4.4, 0.90 * sc);
+    const lugTipW = Math.max(3.5, 0.70 * sc);
+    const lugReach = Math.max(6.0, 1.28 * sc);
+    const lugCornerR = Math.max(2.0, 0.42 * sc);
+    const holeDist = lugReach * 0.56;
+    const holeR = Math.max(1.6, 0.27 * sc);
+
+    // 1. Stroke + fill lug tabs first at outer gold lip radius
+    ctx.save();
+    for (const deg of lugAnglesDeg) {
+      const rad = deg * DEG2RAD;
+      ctx.save();
+      ctx.translate(cx + outerR * sc * Math.cos(rad), cy - outerR * sc * Math.sin(rad));
+      // Rotate so local +Y points radially outward from plaque center
+      ctx.rotate(-Math.PI / 2 - rad);
+      drawLugPath(ctx, lugBaseW, lugTipW, lugReach, lugCornerR);
+      ctx.fillStyle = '#eab308';
+      ctx.fill();
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // 2. Draw COMS gold plaque outer body (including 0.5 mm raised gold lip) with optional +X notch cutout
+    const tracePlaqueRim = (baseRad) => {
+      ctx.beginPath();
+      if (!notchAllowed) {
+        ctx.arc(cx, cy, baseRad * sc, 0, Math.PI * 2);
+      } else {
+        const nx = baseRad + 0.4;
+        const nRad = 3.0;
+        const steps = 96;
+        for (let i = 0; i <= steps; i++) {
+          const phi = (i / steps) * Math.PI * 2;
+          let r = baseRad;
+          if (Math.cos(phi) > 0.2) {
+            const disc = nRad * nRad - nx * nx * Math.sin(phi) * Math.sin(phi);
+            if (disc > 0) r = Math.max(2.2, Math.min(baseRad, nx * Math.cos(phi) - Math.sqrt(disc)));
+          }
+          const px = cx + r * sc * Math.cos(phi);
+          const py = cy - r * sc * Math.sin(phi);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+      }
+    };
+
+    ctx.save();
+    tracePlaqueRim(outerR);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.strokeStyle = '#92400e';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Subtle concentric & radial carrier grid lines + inner lip seam (Plaque Simulator style)
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(146, 64, 14, 0.24)';
+    ctx.lineWidth = 1.0;
+    tracePlaqueRim(halfDia);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(146, 64, 14, 0.14)';
+    ctx.lineWidth = 0.8;
+    for (const frac of [0.28, 0.54, 0.78]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, halfDia * frac * sc, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + halfDia * sc * Math.cos(a), cy - halfDia * sc * Math.sin(a));
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.restore();
+
+    // 3. Re-fill lug base seam & punch crisp circular suture holes
+    ctx.save();
+    for (const deg of lugAnglesDeg) {
+      const rad = deg * DEG2RAD;
+      ctx.save();
+      ctx.translate(cx + outerR * sc * Math.cos(rad), cy - outerR * sc * Math.sin(rad));
+      ctx.rotate(-Math.PI / 2 - rad);
+
+      // Blend base seam into gold rim
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(-lugBaseW + 1.2, -1.6, (lugBaseW - 1.2) * 2, 3.2);
+
+      // Crisp circular suture hole
+      ctx.beginPath();
+      ctx.arc(0, holeDist, holeR, 0, Math.PI * 2);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fill();
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 1.0;
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // Draw seeds & build click hit-targets (using exact Plaque Simulator seed active length & slender profile)
+    this._hitTargets = [];
+    for (const s of doseField.allSlots) {
+      const px = cx + s.x * sc;
+      const py = cy - s.y * sc;
+      const ang = Math.atan2(-(s.ends[1].y - s.ends[0].y), s.ends[1].x - s.ends[0].x);
+      const halfSeedLenMm = Math.min(1.55, Math.hypot(s.ends[1].x - s.ends[0].x, s.ends[1].y - s.ends[0].y) * 0.5);
+
+      if (s.isNotchRemoved) {
+        continue;
+      }
+
+      const isHover = this._hoverId === s.id;
+      const hitR = Math.max(8, sc * 1.05);
+      this._hitTargets.push({ id: s.id, x: px, y: py, r: hitR });
+
+      // Slender Plaque Simulator seed bar (3.0 mm active length)
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(ang);
+      ctx.beginPath();
+      ctx.moveTo(-halfSeedLenMm * sc, 0);
+      ctx.lineTo(halfSeedLenMm * sc, 0);
+      ctx.lineCap = 'round';
+      ctx.lineWidth = Math.max(3.2, sc * 0.36);
+      if (s.isActive) {
+        ctx.strokeStyle = isHover ? '#0369a1' : '#991b1b';
+      } else {
+        ctx.strokeStyle = isHover ? '#64748b' : 'rgba(148, 163, 184, 0.45)';
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      // Clean numbered badge (large & legible on screen and in PDF)
+      const badgeR = Math.max(6.8, Math.min(10.0, sc * 0.86));
+      ctx.beginPath();
+      ctx.arc(px, py, badgeR, 0, Math.PI * 2);
+      ctx.fillStyle = s.isActive ? '#ffffff' : '#f1f5f9';
+      ctx.fill();
+      ctx.strokeStyle = s.isActive ? (isHover ? '#0284c7' : '#475569') : '#94a3b8';
+      ctx.lineWidth = isHover ? 1.8 : 1.2;
+      ctx.stroke();
+
+      ctx.fillStyle = s.isActive ? '#0f172a' : '#94a3b8';
+      ctx.font = `bold ${Math.round(badgeR * 1.18)}px system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(s.displayId), px, py + 0.5);
+    }
+
+    // Prominent plaque identity badge (top-center) + subtle footer caption (omitted in clean PDF export)
+    if (!params.forPdf) {
+      ctx.save();
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
+      ctx.font = '700 14.5px Inter, system-ui, sans-serif';
+      const titleTxt = `COMS ${plaqueSize} mm ${notchAllowed ? 'Notched' : 'Round'}`;
+      const tw = ctx.measureText(titleTxt).width;
+      const boxW = tw + 20;
+      const boxX = cx - boxW * 0.5;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.50)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(boxX, 8, boxW, 28, 7);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.fillText(titleTxt, cx, 22.5);
+      ctx.restore();
+
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = '#475569';
+      ctx.font = '600 10px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`Coords: ${dataset.toUpperCase()}`, 8, h - 7);
+      ctx.textAlign = 'right';
+      ctx.fillText(`Rot ${Math.round(rotationDeg)}° · Click seed to toggle`, w - 8, h - 7);
+    }
+  }
+}
+
+/**
+ * 2. Interactive Polar Fundus / Retinal Map (Post | Ant projection + live retinal isodoses)
+ */
+export class FundusMapCanvas {
+  constructor(canvas, onPickPosition) {
+    this.canvas = canvas;
+    this.onPickPosition = onPickPosition;
+    this._dragging = false;
+    this._viewMode = 'posterior';
+
+    const computeMaxR = (w, h) => Math.max(32, Math.min((w - 126) * 0.5, (h - 42) * 0.5));
+    this._computeMaxR = computeMaxR;
+
+    const handlePointer = (ev) => {
+      const rect = canvas.getBoundingClientRect();
+      const px = ev.clientX - rect.left;
+      const py = ev.clientY - rect.top;
+      const cx = rect.width * 0.5;
+      const cy = rect.height * 0.5;
+      const maxR = computeMaxR(rect.width, rect.height);
+
+      const dx = px - cx;
+      const dy = -(py - cy);
+      const rNorm = Math.min(1.0, Math.hypot(dx, dy) / maxR);
+
+      const thetaDeg = this._viewMode === 'anterior'
+        ? rNorm * 180
+        : 180 - rNorm * (180 - EYE_ANATOMY.limbusThetaDeg);
+      const minArcMm = this._viewMode === 'anterior'
+        ? -EYE_ANATOMY.limbusThetaDeg * DEG2RAD * EYE_ANATOMY.outerRadiusMm
+        : 0.0; // Allow dragging all the way to Cornea Apex (-6.07 mm) in Anterior view
+      const maxArcMm = (180 - EYE_ANATOMY.limbusThetaDeg) * DEG2RAD * EYE_ANATOMY.outerRadiusMm; // ~31.63 mm (exact Macula center)
+      const limbusArcMm = Math.max(
+        minArcMm,
+        Math.min(maxArcMm, ((thetaDeg - EYE_ANATOMY.limbusThetaDeg) * DEG2RAD) * EYE_ANATOMY.outerRadiusMm)
+      );
+
+      const phi = Math.atan2(dy, dx);
+      let clockHour = ((Math.PI / 2 - phi) / (Math.PI / 6)) % 12;
+      if (clockHour <= 0) clockHour += 12;
+
+      if (this.onPickPosition) {
+        this.onPickPosition({
+          clockHour: Number(clockHour.toFixed(3)),
+          limbusArcMm: Number(limbusArcMm.toFixed(2)),
+          button: this._dragButton || 0
+        });
+      }
+    };
+
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    canvas.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.button !== 2) return; // Left = Tumor, Right = Plaque (when unlocked)
+      this._dragging = true;
+      this._dragButton = e.button;
+      canvas.setPointerCapture(e.pointerId);
+      handlePointer(e);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (this._dragging) handlePointer(e);
+    });
+    canvas.addEventListener('pointerup', () => { this._dragging = false; });
+    canvas.addEventListener('pointercancel', () => { this._dragging = false; });
+  }
+
+  render({
+    eye = 'OD',
+    noTumorMode = false,
+    viewMode = 'posterior',
+    tumorClockHour,
+    tumorLimbusArcMm,
+    tumorWidthMm = 10.0,
+    tumorLengthMm = 10.0,
+    plaqueFrame,
+    plaqueSize,
+    isNotched,
+    doseField,
+    grid3D,
+    doseScaleGyPerUnitRate,
+    rxDoseGy,
+    showIsodose = true,
+    tumorRotationDeg = 0
+  }) {
+    this._viewMode = viewMode;
+    const isAnt = viewMode === 'anterior';
+    const { ctx, w, h } = prepareCanvas(this.canvas);
+    ctx.clearRect(0, 0, w, h);
+
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const maxR = this._computeMaxR(w, h);
+    const thetaSpan = isAnt ? 180 : (180 - EYE_ANATOMY.limbusThetaDeg);
+
+    const radiusForThetaDeg = (thetaDeg) => isAnt
+      ? (thetaDeg / 180) * maxR
+      : ((180 - thetaDeg) / thetaSpan) * maxR;
+
+    const projectWorld = (p) => {
+      const len = Math.hypot(p.x, p.y, p.z) || 1;
+      const theta = Math.acos(Math.max(-1, Math.min(1, p.z / len)));
+      const phi = Math.atan2(p.y, p.x);
+      const r = radiusForThetaDeg(theta / DEG2RAD);
+      return { x: cx + r * Math.cos(phi), y: cy - r * Math.sin(phi) };
+    };
+
+    // Background disk
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Optional live inner-retina dose colorwash + marching-squares isodose contours on fundus disk
+    if (grid3D && plaqueFrame && doseScaleGyPerUnitRate > 0 && rxDoseGy > 0) {
+      const gridN = 64;
+      const off = document.createElement('canvas');
+      off.width = gridN;
+      off.height = gridN;
+      const octx = off.getContext('2d');
+      const img = octx.createImageData(gridN, gridN);
+      const doseGrid = showIsodose ? new Float32Array(gridN * gridN) : null;
+      const R_in = EYE_ANATOMY.innerRadiusMm;
+
+      for (let py = 0; py < gridN; py++) {
+        const ny = -(py / (gridN - 1) * 2 - 1);
+        for (let px = 0; px < gridN; px++) {
+          const nx = px / (gridN - 1) * 2 - 1;
+          const rn = Math.hypot(nx, ny);
+          if (rn > 1.0) continue;
+          const theta = (isAnt ? rn * 180 : 180 - rn * thetaSpan) * DEG2RAD;
+          const phi = Math.atan2(ny, nx);
+          const wx = R_in * Math.sin(theta) * Math.cos(phi);
+          const wy = R_in * Math.sin(theta) * Math.sin(phi);
+          const wz = R_in * Math.cos(theta);
+          const loc = worldToPlaqueLocal({ x: wx, y: wy, z: wz }, plaqueFrame);
+          if (loc.z < -2 || loc.z > 24 || Math.abs(loc.x) > 14 || Math.abs(loc.y) > 14) continue;
+          const dose = grid3D.sampleGrid(loc.x, loc.y, loc.z) * doseScaleGyPerUnitRate;
+          if (doseGrid) doseGrid[py * gridN + px] = dose;
+          if (dose < rxDoseGy * 0.10) continue;
+          const [r, g, b, a] = doseColorRGBA(dose / rxDoseGy, 78);
+          const idx = (py * gridN + px) * 4;
+          img.data[idx] = r; img.data[idx + 1] = g; img.data[idx + 2] = b; img.data[idx + 3] = a;
+        }
+      }
+      octx.putImageData(img, 0, 0);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.drawImage(off, cx - maxR, cy - maxR, maxR * 2, maxR * 2);
+
+      // Marching-Squares Retinal Surface Isodose Contours (100%, 50%, 25% Rx)
+      if (showIsodose && doseGrid) {
+        const isoLevels = [
+          { pct: 1.0,  color: '#dc2626', width: 2.0, dash: [] },
+          { pct: 0.5,  color: '#ea580c', width: 1.3, dash: [] },
+          { pct: 0.25, color: '#16a34a', width: 1.2, dash: [] }
+        ];
+        const cellW = (maxR * 2) / (gridN - 1);
+        const x0 = cx - maxR;
+        const y0 = cy - maxR;
+        const interp = (a, b, va, vb, th) => a + ((th - va) * (b - a)) / (vb - va);
+
+        for (const lvl of isoLevels) {
+          const th = rxDoseGy * lvl.pct;
+          ctx.strokeStyle = lvl.color;
+          ctx.lineWidth = lvl.width;
+          ctx.setLineDash(lvl.dash);
+          ctx.beginPath();
+          for (let j = 0; j < gridN - 1; j++) {
+            const yy1 = y0 + j * cellW;
+            const yy2 = yy1 + cellW;
+            for (let i = 0; i < gridN - 1; i++) {
+              const xx1 = x0 + i * cellW;
+              const xx2 = xx1 + cellW;
+              const d1 = doseGrid[j * gridN + i];
+              const d2 = doseGrid[j * gridN + i + 1];
+              const d3 = doseGrid[(j + 1) * gridN + i + 1];
+              const d4 = doseGrid[(j + 1) * gridN + i];
+              const pts = [];
+              if ((d1 < th) !== (d2 < th)) pts.push([interp(xx1, xx2, d1, d2, th), yy1]);
+              if ((d2 < th) !== (d3 < th)) pts.push([xx2, interp(yy1, yy2, d2, d3, th)]);
+              if ((d3 < th) !== (d4 < th)) pts.push([interp(xx2, xx1, d3, d4, th), yy2]);
+              if ((d4 < th) !== (d1 < th)) pts.push([xx1, interp(yy2, yy1, d4, d1, th)]);
+              if (pts.length >= 2) {
+                ctx.moveTo(pts[0][0], pts[0][1]);
+                ctx.lineTo(pts[1][0], pts[1][1]);
+              }
+            }
+          }
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+      }
+      ctx.restore();
+
+      // Compact bottom-right Fundus Legend (always shows Plaque + Tumor if present + optional Isodose lines)
+      {
+        ctx.save();
+        const items = [];
+        if (!noTumorMode && tumorWidthMm > 0 && tumorLengthMm > 0) {
+          items.push({ label: 'Tumor', type: 'fill', fill: 'rgba(147, 51, 234, 0.32)', stroke: '#7e22ce' });
+        }
+        items.push({ label: 'Plaque Rim', type: 'line', color: '#92400e', width: 1.8, dash: [4, 2] });
+        if (showIsodose) {
+          items.push(
+            { label: `100% (${rxDoseGy.toFixed(0)} Gy)`, type: 'line', color: '#dc2626', width: 2.0, dash: [] },
+            { label: `50% (${(rxDoseGy * 0.5).toFixed(0)} Gy)`, type: 'line', color: '#ea580c', width: 1.3, dash: [] },
+            { label: `25% (${(rxDoseGy * 0.25).toFixed(0)} Gy)`, type: 'line', color: '#16a34a', width: 1.2, dash: [] }
+          );
+        }
+        ctx.font = '600 9.5px system-ui, sans-serif';
+        let maxW = 0;
+        for (const it of items) maxW = Math.max(maxW, ctx.measureText(it.label).width);
+        const bw = maxW + 26;
+        const bh = items.length * 13 + 8;
+        const bx = w - bw - 8;
+        const by = h - bh - 8;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.90)';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, 6);
+        ctx.fill();
+        ctx.stroke();
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        items.forEach((it, idx) => {
+          const ly = by + 10 + idx * 13;
+          if (it.type === 'fill') {
+            ctx.fillStyle = it.fill;
+            ctx.strokeStyle = it.stroke;
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.roundRect(bx + 6, ly - 4, 12, 8, 2);
+            ctx.fill();
+            ctx.stroke();
+          } else {
+            ctx.strokeStyle = it.color;
+            ctx.lineWidth = it.width;
+            ctx.setLineDash(it.dash);
+            ctx.beginPath();
+            ctx.moveTo(bx + 6, ly);
+            ctx.lineTo(bx + 18, ly);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+          ctx.fillStyle = '#334155';
+          ctx.fillText(it.label, bx + 22, ly + 0.5);
+        });
+        ctx.restore();
+      }
+    }
+
+    // Anterior cornea/iris shading
+    if (isAnt) {
+      const rLimbus = radiusForThetaDeg(EYE_ANATOMY.limbusThetaDeg);
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.55)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, rLimbus, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(100, 116, 139, 0.22)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, rLimbus * 0.88, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, rLimbus * 0.36, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Concentric rings
+    const rings = isAnt
+      ? [
+          { theta: 180, label: 'Post. Pole', color: '#94a3b8', dash: [] },
+          { theta: 135, label: '', color: '#cbd5e1', dash: [2, 4] },
+          { theta: 90, label: 'Equator', color: '#64748b', dash: [4, 4] },
+          { theta: 48, label: 'Ora', color: '#94a3b8', dash: [3, 3] },
+          { theta: EYE_ANATOMY.limbusThetaDeg, label: 'Limbus', color: '#0284c7', dash: [] }
+        ]
+      : [
+          { theta: EYE_ANATOMY.limbusThetaDeg, label: 'Limbus', color: '#0284c7', dash: [] },
+          { theta: 48, label: 'Ora', color: '#94a3b8', dash: [3, 3] },
+          { theta: 90, label: 'Equator', color: '#64748b', dash: [4, 4] },
+          { theta: 135, label: '', color: '#cbd5e1', dash: [2, 4] }
+        ];
+
+    for (const rg of rings) {
+      const r = radiusForThetaDeg(rg.theta);
+      ctx.save();
+      ctx.strokeStyle = rg.color;
+      ctx.lineWidth = rg.theta === EYE_ANATOMY.limbusThetaDeg ? 1.8 : 1;
+      ctx.setLineDash(rg.dash);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      if (rg.label && !(isAnt && rg.theta === EYE_ANATOMY.limbusThetaDeg)) {
+        ctx.fillStyle = '#475569';
+        ctx.font = '10px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(rg.label, cx, cy - r + 11);
+      }
+    }
+
+    // Clock spokes
+    ctx.strokeStyle = 'rgba(203, 213, 225, 0.7)';
+    ctx.lineWidth = 0.9;
+    for (let hr = 1; hr <= 12; hr++) {
+      const phi = Math.PI / 2 - hr * (Math.PI / 6);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + maxR * Math.cos(phi), cy - maxR * Math.sin(phi));
+      ctx.stroke();
+    }
+
+    // Cardinal labels cleanly outside circle
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#334155';
+    ctx.font = 'bold 11px system-ui, sans-serif';
+    ctx.fillText('12:00 (Sup)', cx, cy - maxR - 7);
+    ctx.fillText('6:00 (Inf)', cx, cy + maxR + 14);
+
+    const leftAnat = eye === 'OD' ? 'Temporal' : 'Nasal';
+    const rightAnat = eye === 'OD' ? 'Nasal' : 'Temporal';
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#0369a1';
+    ctx.font = 'bold 11px system-ui, sans-serif';
+    ctx.fillText(leftAnat, cx - maxR - 8, cy - 2);
+    ctx.fillStyle = '#475569';
+    ctx.font = 'bold 10px system-ui, sans-serif';
+    ctx.fillText('9:00', cx - maxR - 8, cy + 11);
+
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#0369a1';
+    ctx.font = 'bold 11px system-ui, sans-serif';
+    ctx.fillText(rightAnat, cx + maxR + 8, cy - 2);
+    ctx.fillStyle = '#475569';
+    ctx.font = 'bold 10px system-ui, sans-serif';
+    ctx.fillText('3:00', cx + maxR + 8, cy + 11);
+
+    // Macula or Cornea center landmark
+    if (isAnt) {
+      const rLimbus = radiusForThetaDeg(EYE_ANATOMY.limbusThetaDeg);
+      ctx.fillStyle = '#0369a1';
+      ctx.font = 'bold 10px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Cornea', cx, cy + rLimbus + 11);
+    } else {
+      const macPx = (1.5 / (EYE_ANATOMY.outerRadiusMm * thetaSpan * DEG2RAD)) * maxR;
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.25)';
+      ctx.strokeStyle = '#d97706';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(4, macPx), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#b45309';
+      ctx.font = 'bold 10px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Macula', cx, cy + Math.max(4, macPx) + 10);
+    }
+
+    // Optic Disc (ON) + True-to-Scale Episcleral Optic Nerve Sheath (5.0 mm dia / R = 2.5 mm, matching Plaque Simulator)
+    const odNorm = getOpticDiscNormal(eye);
+    const odPt = projectWorld(odNorm);
+    {
+      const R_out = EYE_ANATOMY.outerRadiusMm;
+      const sheathR = 2.5; // Episcleral dural optic nerve sheath radius (5.0 mm diameter)
+      const odFrame = buildLocalFrameFromNormal(odNorm, R_out, 0);
+      ctx.save();
+      ctx.beginPath();
+      const sSteps = 40;
+      for (let i = 0; i <= sSteps; i++) {
+        const a = (i / sSteps) * Math.PI * 2;
+        const u = sheathR * Math.cos(a);
+        const v = sheathR * Math.sin(a);
+        const sag = R_out - Math.sqrt(Math.max(1, R_out * R_out - sheathR * sheathR));
+        const wPt = plaqueLocalToWorld(u, v, sag, odFrame);
+        const p2 = projectWorld(wPt);
+        if (i === 0) ctx.moveTo(p2.x, p2.y);
+        else ctx.lineTo(p2.x, p2.y);
+      }
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(100, 116, 139, 0.08)';
+      ctx.fill();
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 1.15;
+      ctx.setLineDash([3, 2]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.8)';
+    ctx.strokeStyle = '#b45309';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.arc(odPt.x, odPt.y, 5.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#92400e';
+    ctx.font = 'bold 10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('ON', odPt.x, odPt.y - 16);
+
+    // Clip Tumor, Plaque Rim & Seeds strictly inside the Fundus disk (prevents anterior cornea overflow in Post view)
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, maxR, 0, Math.PI * 2);
+    ctx.clip();
+
+    // True 3D Spherical Elliptical Tumor Footprint (W circumferential x L meridional, independently rotatable)
+    // Projected through the exact same projectWorld() mapping as the COMS Plaque so margins are 100% true-to-scale!
+    if (!noTumorMode && tumorWidthMm > 0 && tumorLengthMm > 0) {
+      const R_in = EYE_ANATOMY.innerRadiusMm;
+      const tN = clockAndLimbusToNormal(tumorClockHour, tumorLimbusArcMm);
+      const tFrame = buildLocalFrameFromNormal(tN, R_in, tumorRotationDeg);
+      const rx = Math.min(R_in - 0.3, Math.max(0.5, tumorWidthMm * 0.5));
+      const ry = Math.min(R_in - 0.3, Math.max(0.5, tumorLengthMm * 0.5));
+
+      ctx.save();
+      ctx.beginPath();
+      const steps = 96;
+      let prevPt = null;
+      for (let i = 0; i <= steps; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        const u = rx * Math.cos(a);
+        const v = ry * Math.sin(a);
+        const sag = R_in - Math.sqrt(Math.max(1, R_in * R_in - (u * u + v * v)));
+        const wPt = plaqueLocalToWorld(u, v, sag, tFrame);
+        const p2 = projectWorld(wPt);
+        const isAntipodeJump = prevPt && Math.hypot(p2.x - prevPt.x, p2.y - prevPt.y) > maxR * 0.85;
+        if (i === 0 || isAntipodeJump) ctx.moveTo(p2.x, p2.y);
+        else ctx.lineTo(p2.x, p2.y);
+        prevPt = p2;
+      }
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(147, 51, 234, 0.28)';
+      ctx.fill();
+      ctx.strokeStyle = '#7e22ce';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // True COMS Plaque perimeter (with notch!) & projected seed dots
+    if (plaqueFrame) {
+      const halfDia = plaqueSize * 0.5;
+      const notchAllowed = isNotched && plaqueSize >= 12;
+      ctx.save();
+      ctx.beginPath();
+      const steps = 96;
+      let prevPt = null;
+      for (let i = 0; i <= steps; i++) {
+        const phi = (i / steps) * Math.PI * 2;
+        let r = halfDia;
+        if (notchAllowed && Math.cos(phi) > 0.2) {
+          const nx = halfDia + 0.4;
+          const nRad = 3.0;
+          const disc = nRad * nRad - nx * nx * Math.sin(phi) * Math.sin(phi);
+          if (disc > 0) r = Math.max(2.2, Math.min(halfDia, nx * Math.cos(phi) - Math.sqrt(disc)));
+        }
+        const lx = r * Math.cos(phi);
+        const ly = r * Math.sin(phi);
+        const lz = 11.0 - Math.sqrt(Math.max(1, 12.0 * 12.0 - r * r));
+        const wPt = plaqueLocalToWorld(lx, ly, lz, plaqueFrame);
+        const p2 = projectWorld(wPt);
+        // Break stroke cleanly if plaque rim wraps across the antipodal pole (e.g. Cornea apex in Post view)
+        const isAntipodeJump = prevPt && Math.hypot(p2.x - prevPt.x, p2.y - prevPt.y) > maxR * 0.85;
+        if (i === 0 || isAntipodeJump) ctx.moveTo(p2.x, p2.y);
+        else ctx.lineTo(p2.x, p2.y);
+        prevPt = p2;
+      }
+      ctx.strokeStyle = '#b45309';
+      ctx.lineWidth = 2.0;
+      ctx.setLineDash([4, 2]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // Active seed projections
+      if (doseField) {
+        ctx.fillStyle = '#0369a1';
+        for (const s of doseField.activeSeeds) {
+          const wPt = plaqueLocalToWorld(s.x, s.y, s.z, plaqueFrame);
+          const p2 = projectWorld(wPt);
+          ctx.beginPath();
+          ctx.arc(p2.x, p2.y, 1.9, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+    ctx.restore();
+  }
+}
+
+/**
+ * 3. Interactive 2D Meridional Dose Cross-Section (Wheel Zoom + Drag Pan + Double-Click Reset)
+ * Plane passes through Globe Center (0, 0, 0) and Plaque Center.
+ *   vAxis = plaqueFrame.normal (toward plaque; v = +12 mm outer sclera, v = +11 mm inner sclera, v = 0 globe center)
+ *   uAxis = plaqueFrame.meridAxis (true meridional tangent axis)
+ */
+export class MeridionalSliceCanvas {
+  constructor(canvas, onViewChange = null) {
+    this.canvas = canvas;
+    this.onViewChange = onViewChange;
+    this.zoom = 1.0;
+    this.panU = 0.0;
+    this.panV = 0.0;
+    this._lastParams = null;
+    this._dragging = false;
+    this._lastPtr = null;
+
+    const notifyViewChange = () => {
+      if (this.onViewChange) {
+        this.onViewChange({ zoom: this.zoom, panU: this.panU, panV: this.panV });
+      }
+    };
+
+    canvas.addEventListener('wheel', (e) => {
+      if (!this._lastParams) return; // Stand-by: allow normal page scrolling without zooming
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+      this.zoom = Math.max(0.45, Math.min(4.5, this.zoom * factor));
+      this.render(this._lastParams);
+      notifyViewChange();
+    }, { passive: false });
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (!this._lastParams || e.button !== 0) return; // Left-click drag only; right-click disabled
+      this._dragging = true;
+      this._lastPtr = { x: e.clientX, y: e.clientY };
+      canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!this._dragging || !this._lastPtr || !this._lastScale) return;
+      const dx = e.clientX - this._lastPtr.x;
+      const dy = e.clientY - this._lastPtr.y;
+      this._lastPtr = { x: e.clientX, y: e.clientY };
+      this.panU += dx / this._lastScale;
+      this.panV -= dy / this._lastScale;
+      if (this._lastParams) this.render(this._lastParams);
+      notifyViewChange();
+    });
+    canvas.addEventListener('pointerup', () => { this._dragging = false; });
+    canvas.addEventListener('pointercancel', () => { this._dragging = false; });
+    canvas.addEventListener('dblclick', () => {
+      if (!this._lastParams) return;
+      this.zoom = 1.0;
+      this.panU = 0.0;
+      this.panV = 0.0;
+      this.render(this._lastParams);
+      notifyViewChange();
+    });
+  }
+
+  syncView({ zoom, panU, panV }) {
+    this.zoom = zoom;
+    this.panU = panU;
+    this.panV = panV;
+    if (this._lastParams) this.render(this._lastParams);
+  }
+
+  resetStandby() {
+    this._lastParams = null;
+    this.zoom = 1.0;
+    this.panU = 0.0;
+    this.panV = 0.0;
+  }
+
+  render(params) {
+    this._lastParams = params;
+    const {
+      eye = 'OD',
+      noTumorMode = false,
+      tumorShape = 'dome',
+      planeMode = 'meridional', // 'meridional' | 'transverse' (orthogonal 90° plane through plaque central axis)
+      plaqueSize = 16,
+      plaqueFrame,
+      tumorClockHour,
+      tumorLimbusArcMm,
+      tumorWidthMm = 10.0,
+      tumorLengthMm = 10.0,
+      tumorApexMm,
+      tumorRotationDeg = 0,
+      doseField,
+      grid3D,
+      doseScaleGyPerUnitRate,
+      rxDoseGy,
+      rxDepthMm,
+      isodoseUnit = 'pct',
+      showComsPoints = true,
+      showLegendBox = true,
+      layers = {}
+    } = params;
+    const isTransverse = planeMode === 'transverse';
+
+    const showLayer = (k, def = true) => (layers[k] !== undefined ? layers[k] : def);
+    const { ctx, w, h } = prepareCanvas(this.canvas);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, w, h);
+
+    const R_out = EYE_ANATOMY.outerRadiusMm;
+    const R_in = EYE_ANATOMY.innerRadiusMm;
+    const isPdf = Boolean(params.forPdf);
+
+    // Pre-compute top-left COMS legend geometry so the eye/plaque scale & shift clear of it
+    const comsDrawPts = showComsPoints
+      ? [
+          ...COMS_REF_POINTS,
+          { id: 'rx', shortName: `Rx Point (${rxDepthMm.toFixed(1)} mm)`, zMm: rxDepthMm, color: COMS_RX_POINT_COLOR }
+        ]
+      : [];
+    const legFontSize = isPdf ? 9.5 : 11;
+    const legDotR = isPdf ? 3.2 : 3.5;
+    const legLineH = isPdf ? 13 : 15.5;
+    const legPadX = isPdf ? 6 : 8;
+    const legPadY = isPdf ? 5 : 6;
+    let legW = 0;
+    let legH = 0;
+    if (showComsPoints) {
+      ctx.save();
+      ctx.font = `600 ${legFontSize}px 'Segoe UI', system-ui, sans-serif`;
+      let maxTextW = 0;
+      for (const pt of comsDrawPts) {
+        const tw = ctx.measureText(pt.shortName).width;
+        if (tw > maxTextW) maxTextW = tw;
+      }
+      ctx.restore();
+      legW = legPadX * 2 + legDotR * 2 + 6 + maxTextW;
+      legH = legPadY * 2 + comsDrawPts.length * legLineH;
+    }
+
+    // Reserve clearance for top-left corner legend only when drawn inside the canvas (e.g. PDF)
+    const leftReserve = (showComsPoints && showLegendBox) ? Math.min(w * 0.24, legW * 0.82) : 14;
+    const rightReserve = isPdf ? 26 : 30;
+    const topReserve = isPdf ? 14 : 10;
+    const bottomReserve = isPdf ? 12 : (showLegendBox ? 20 : 10);
+    const availW = Math.max(140, w - leftReserve - rightReserve);
+    const availH = Math.max(140, h - topReserve - bottomReserve);
+
+    const baseScale = Math.min(availW / 29.0, availH / 32.0);
+    const scale = baseScale * this.zoom;
+    this._lastScale = scale;
+
+    const focusV = 1.375; // exact vertical midpoint of Eye (-12.0 mm) + COMS Plaque outer dome (+14.75 mm)
+    const cx = leftReserve + availW * 0.5 + this.panU * scale;
+    const cy = topReserve + availH * 0.5 + (focusV - this.panV) * scale;
+    const toX = (u) => cx + u * scale;
+    const toY = (v) => cy - v * scale;
+
+    // 1. Subtle millimeter grid
+    const gridStepMm = scale >= 18 ? 2 : 5;
+    const uMin = -cx / scale, uMax = (w - cx) / scale;
+    const vMin = (cy - h) / scale, vMax = cy / scale;
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.30)';
+    ctx.lineWidth = 0.8;
+    ctx.setLineDash([2, 3]);
+    ctx.beginPath();
+    for (let ug = Math.floor(uMin / gridStepMm) * gridStepMm; ug <= uMax; ug += gridStepMm) {
+      ctx.moveTo(toX(ug), 0); ctx.lineTo(toX(ug), h);
+    }
+    for (let vg = Math.floor(vMin / gridStepMm) * gridStepMm; vg <= vMax; vg += gridStepMm) {
+      ctx.moveTo(0, toY(vg)); ctx.lineTo(w, toY(vg));
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    // Orthogonal cutting-plane basis:
+    //   Meridional : uAxis = meridAxis, nPlane = baseXAxis
+    //   Transverse : uAxis = baseXAxis, nPlane = meridAxis
+    const uAxis = isTransverse ? plaqueFrame.baseXAxis : plaqueFrame.meridAxis;
+    const nAxis = plaqueFrame.normal;
+    const nPlane = isTransverse ? plaqueFrame.meridAxis : plaqueFrame.baseXAxis;
+    // Map (u, v) on meridional plane into plaque-local (lx, ly, lz)
+    // pWorld = u * uAxis + v * nAxis; origin = R_in * nAxis
+    // dx = pWorld - origin = u * uAxis + (v - R_in) * nAxis
+    const uxDotX = uAxis.x * plaqueFrame.xAxis.x + uAxis.y * plaqueFrame.xAxis.y + uAxis.z * plaqueFrame.xAxis.z;
+    const uxDotY = uAxis.x * plaqueFrame.yAxis.x + uAxis.y * plaqueFrame.yAxis.y + uAxis.z * plaqueFrame.yAxis.z;
+
+    const sampleUV = (u, v) => {
+      const lx = u * uxDotX;
+      const ly = u * uxDotY;
+      const lz = R_in - v;
+      return grid3D.sampleGrid(lx, ly, lz) * doseScaleGyPerUnitRate;
+    };
+
+    // 2. Soft Rx-calibrated dose colorwash inside the eye globe (matches 10/25/50/100% isodose lines 1:1)
+    const imgW = Math.max(120, Math.floor(w));
+    const imgH = Math.max(100, Math.floor(h));
+    const off = document.createElement('canvas');
+    off.width = imgW;
+    off.height = imgH;
+    const octx = off.getContext('2d');
+    const img = octx.createImageData(imgW, imgH);
+
+    for (let py = 0; py < imgH; py += 2) {
+      const v = (cy - py) / scale;
+      if (v < -R_out || v > R_out + 1) continue;
+      for (let px = 0; px < imgW; px += 2) {
+        const u = (px - cx) / scale;
+        if (u * u + v * v > R_out * R_out) continue;
+        const dose = sampleUV(u, v);
+        const [r, g, b, a] = doseColorRGBA(dose / rxDoseGy, 92);
+        if (a === 0) continue;
+        for (let dy = 0; dy < 2 && py + dy < imgH; dy++) {
+          for (let dx = 0; dx < 2 && px + dx < imgW; dx++) {
+            const idx = ((py + dy) * imgW + (px + dx)) * 4;
+            img.data[idx] = r; img.data[idx + 1] = g; img.data[idx + 2] = b; img.data[idx + 3] = a;
+          }
+        }
+      }
+    }
+    octx.putImageData(img, 0, 0);
+    ctx.drawImage(off, 0, 0, w, h);
+
+    // 3. Ocular substructures projected onto meridional plane
+    const azU = uAxis.z, azV = nAxis.z;
+    const azLen = Math.hypot(azU, azV) || 1;
+    const axU = azU / azLen, axV = azV / azLen;
+    const trU = -axV, trV = axU;
+    const eyeToXY = (rEye, zEye) => [toX(zEye * axU + rEye * trU), toY(zEye * axV + rEye * trV)];
+
+    const thetaLimbus = EYE_ANATOMY.limbusThetaDeg * DEG2RAD;
+    const limbusR = R_out * Math.sin(thetaLimbus);
+    const limbusZ = R_out * Math.cos(thetaLimbus);
+
+    if (!isTransverse && showLayer('cornea', true)) {
+      const domeH = EYE_ANATOMY.corneaApexZMm - limbusZ;
+      ctx.save();
+      ctx.beginPath();
+      for (let i = 0; i <= 24; i++) {
+        const f = -1 + (2 * i) / 24;
+        const [px, py] = eyeToXY(f * limbusR, limbusZ + domeH * Math.sqrt(Math.max(0, 1 - f * f)));
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.35)';
+      ctx.fill();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (!isTransverse && showLayer('iris', true)) {
+      const zIris = limbusZ - 0.55;
+      ctx.save();
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 2.4;
+      for (const sgn of [-1, 1]) {
+        const [x1, y1] = eyeToXY(sgn * 2.1, zIris);
+        const [x2, y2] = eyeToXY(sgn * (limbusR - 0.15), zIris);
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    if (!isTransverse && showLayer('lens', true)) {
+      ctx.save();
+      ctx.beginPath();
+      for (let i = 0; i <= 40; i++) {
+        const ang = (i / 40) * Math.PI * 2;
+        const [px, py] = eyeToXY(
+          EYE_ANATOMY.lensEquatorialRadiusMm * Math.cos(ang),
+          EYE_ANATOMY.lensCenterZMm + EYE_ANATOMY.lensHalfThicknessMm * Math.sin(ang)
+        );
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+      ctx.fill();
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+      const [lx, ly] = eyeToXY(0, EYE_ANATOMY.lensCenterZMm);
+      ctx.fillStyle = '#0369a1';
+      ctx.font = 'bold 9.5px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Lens', lx, ly + 3);
+      ctx.restore();
+    }
+
+    // Outer & Inner Sclera circles
+    if (showLayer('sclera', true)) {
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(toX(0), toY(0), R_out * scale, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1.0;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(toX(0), toY(0), R_in * scale, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Macula & Optic Disc markers projected into (u, v)
+    const projUV = (p) => ({
+      u: p.x * uAxis.x + p.y * uAxis.y + p.z * uAxis.z,
+      v: p.x * nAxis.x + p.y * nAxis.y + p.z * nAxis.z
+    });
+    if (showLayer('macula', true)) {
+      const mp = projUV({ x: 0, y: 0, z: -R_in });
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath();
+      ctx.arc(toX(mp.u), toY(mp.v), 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (showLayer('opticNerve', true)) {
+      const odN = getOpticDiscNormal(eye);
+      const op = projUV({ x: odN.x * R_in, y: odN.y * R_in, z: odN.z * R_in });
+      ctx.fillStyle = '#eab308';
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.arc(toX(op.u), toY(op.v), 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // 4. Tumor dome silhouette (Choroidal melanoma: true chordal base L hugging Inner Sclera R_in = 11.0 mm + rounded ellipsoidal dome)
+    if (!noTumorMode && showLayer('tumor', true) && tumorWidthMm > 0 && tumorLengthMm > 0 && tumorApexMm > 0) {
+      const tN = clockAndLimbusToNormal(tumorClockHour, tumorLimbusArcMm);
+      const tPos = projUV({ x: tN.x * R_in, y: tN.y * R_in, z: tN.z * R_in });
+      const tAng = Math.atan2(tPos.u, tPos.v);
+      // Exact chordal half-base of the rotated W x L elliptical tumor along this cutting plane
+      const semiW = Math.max(0.5, tumorWidthMm * 0.5);
+      const semiL = Math.max(0.5, tumorLengthMm * 0.5);
+      const cutAng = tumorRotationDeg * DEG2RAD + (isTransverse ? 0 : Math.PI * 0.5);
+      const effSemi = 1 / Math.hypot(Math.cos(cutAng) / semiW, Math.sin(cutAng) / semiL);
+      const halfBase = Math.min(R_in - 0.25, Math.max(0.5, effSemi));
+      const halfAngle = Math.asin(halfBase / R_in);
+      const apexH = Math.max(0.3, tumorApexMm);
+
+      const toTumorXY = (uLoc, vLoc) => {
+        const uRot = uLoc * Math.cos(tAng) + vLoc * Math.sin(tAng);
+        const vRot = -uLoc * Math.sin(tAng) + vLoc * Math.cos(tAng);
+        return [toX(uRot), toY(vRot)];
+      };
+
+      ctx.save();
+      ctx.beginPath();
+      const nHalf = 28;
+      // Left profile: from left base rim (t=1, u=-halfBase) up to apex (t=0, u=0)
+      for (let i = 0; i <= nHalf; i++) {
+        const t = 1 - i / nHalf;
+        const { rFrac, hFrac } = evaluateTumorProfile(tumorShape, t);
+        const uLoc = -halfBase * rFrac;
+        const vSclera = Math.sqrt(Math.max(1, R_in * R_in - uLoc * uLoc));
+        const vLoc = vSclera - apexH * hFrac;
+        const [px, py] = toTumorXY(uLoc, vLoc);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      // Right profile: from apex (t=0, u=0) down to right base rim (t=1, u=+halfBase)
+      for (let i = 1; i <= nHalf; i++) {
+        const t = i / nHalf;
+        const { rFrac, hFrac } = evaluateTumorProfile(tumorShape, t);
+        const uLoc = halfBase * rFrac;
+        const vSclera = Math.sqrt(Math.max(1, R_in * R_in - uLoc * uLoc));
+        const vLoc = vSclera - apexH * hFrac;
+        const [px, py] = toTumorXY(uLoc, vLoc);
+        ctx.lineTo(px, py);
+      }
+      // Curved base hugging the exact Inner Sclera circle (from right edge +halfAngle back to left edge -halfAngle)
+      for (let i = nHalf; i >= 0; i--) {
+        const th = -halfAngle + (2 * halfAngle * i) / nHalf;
+        const [px, py] = toTumorXY(R_in * Math.sin(th), R_in * Math.cos(th));
+        ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(147, 51, 234, 0.28)';
+      ctx.fill();
+      ctx.strokeStyle = '#7e22ce';
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 5. Marching-Squares Isodose Contours (100%, 50%, 25%, 10% Rx) — unified colors with Fundus Map
+    const levels = [
+      { pct: 1.0,  color: '#dc2626', width: 2.2 },
+      { pct: 0.5,  color: '#ea580c', width: 1.6 },
+      { pct: 0.25, color: '#16a34a', width: 1.4 },
+      { pct: 0.10, color: '#0284c7', width: 1.2 }
+    ];
+    const gN = 52;
+    const gridVals = new Float32Array((gN + 1) * (gN + 1));
+    const uSpan = 13.0, vBot = -12.5, vTop = 12.5;
+    for (let j = 0; j <= gN; j++) {
+      const v = vBot + (j / gN) * (vTop - vBot);
+      for (let i = 0; i <= gN; i++) {
+        const u = -uSpan + (i / gN) * (2 * uSpan);
+        gridVals[j * (gN + 1) + i] = sampleUV(u, v);
+      }
+    }
+
+    const labelSpots = [];
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(toX(0), toY(0), R_out * scale, 0, Math.PI * 2);
+    ctx.clip();
+
+    for (const lvl of levels) {
+      const thresh = rxDoseGy * lvl.pct;
+      ctx.strokeStyle = lvl.color;
+      ctx.lineWidth = lvl.width;
+      ctx.beginPath();
+      let bestU = -Infinity, bestV = 0;
+
+      for (let j = 0; j < gN; j++) {
+        const v1 = vBot + (j / gN) * (vTop - vBot);
+        const v2 = vBot + ((j + 1) / gN) * (vTop - vBot);
+        for (let i = 0; i < gN; i++) {
+          const u1 = -uSpan + (i / gN) * (2 * uSpan);
+          const u2 = -uSpan + ((i + 1) / gN) * (2 * uSpan);
+          const d1 = gridVals[j * (gN + 1) + i];
+          const d2 = gridVals[j * (gN + 1) + i + 1];
+          const d3 = gridVals[(j + 1) * (gN + 1) + i + 1];
+          const d4 = gridVals[(j + 1) * (gN + 1) + i];
+
+          const pts = [];
+          const interp = (a, b, va, vb) => a + ((thresh - va) * (b - a)) / (vb - va);
+          if ((d1 < thresh) !== (d2 < thresh)) pts.push([interp(u1, u2, d1, d2), v1]);
+          if ((d2 < thresh) !== (d3 < thresh)) pts.push([u2, interp(v1, v2, d2, d3)]);
+          if ((d3 < thresh) !== (d4 < thresh)) pts.push([interp(u2, u1, d3, d4), v2]);
+          if ((d4 < thresh) !== (d1 < thresh)) pts.push([u1, interp(v2, v1, d4, d1)]);
+
+          if (pts.length >= 2) {
+            ctx.moveTo(toX(pts[0][0]), toY(pts[0][1]));
+            ctx.lineTo(toX(pts[1][0]), toY(pts[1][1]));
+            const inEye = pts[0][0] * pts[0][0] + pts[0][1] * pts[0][1] <= R_out * R_out;
+            if (inEye && pts[0][0] > bestU && pts[0][1] < R_in - 0.5) {
+              bestU = pts[0][0];
+              bestV = pts[0][1];
+            }
+          }
+        }
+      }
+      ctx.stroke();
+
+      if (bestU > -Infinity) {
+        const txt = isodoseUnit === 'gy' ? `${(rxDoseGy * lvl.pct).toFixed(0)} Gy` : `${Math.round(lvl.pct * 100)}%`;
+        labelSpots.push({ u: bestU, v: bestV, x: toX(bestU) + 4, y: toY(bestV), text: txt, color: lvl.color });
+      }
+    }
+    ctx.restore();
+
+    // 6. COMS Gold Plaque cross-section (TG-129 Fig. 2: 0.5 mm gold backing + raised lip enclosing Silastic insert)
+    if (showLayer('plaque', true)) {
+      const halfIn = Math.min(plaqueSize * 0.5, R_out - 0.65);
+      const halfOut = Math.min(halfIn + 0.5, R_out - 0.15);
+      const rBackIn = R_out + 2.25;
+      const rBackOut = R_out + 2.75;
+
+      // Translucent Silastic insert inside the gold lip
+      const angSclIn = Math.asin(halfIn / R_out);
+      const angBackIn = Math.asin(halfIn / rBackIn);
+      ctx.save();
+      ctx.fillStyle = 'rgba(203, 213, 225, 0.45)';
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.arc(toX(0), toY(0), R_out * scale, -Math.PI / 2 - angSclIn, -Math.PI / 2 + angSclIn, false);
+      ctx.lineTo(toX(halfIn), toY(Math.sqrt(rBackIn * rBackIn - halfIn * halfIn)));
+      ctx.arc(toX(0), toY(0), rBackIn * scale, -Math.PI / 2 + angBackIn, -Math.PI / 2 - angBackIn, true);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Continuous 0.5 mm Gold-Alloy Backing + Raised Cylindrical Lip
+      const angBackOut = Math.asin(halfOut / rBackOut);
+      ctx.fillStyle = 'rgba(245, 197, 66, 0.85)';
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      // Outer dome from left corner to right corner
+      ctx.arc(toX(0), toY(0), rBackOut * scale, -Math.PI / 2 - angBackOut, -Math.PI / 2 + angBackOut, false);
+      // Right outer lip down to sclera, across 0.5 mm rim, up inner lip
+      ctx.lineTo(toX(halfOut), toY(Math.sqrt(R_out * R_out - halfOut * halfOut)));
+      ctx.lineTo(toX(halfIn), toY(Math.sqrt(R_out * R_out - halfIn * halfIn)));
+      ctx.lineTo(toX(halfIn), toY(Math.sqrt(rBackIn * rBackIn - halfIn * halfIn)));
+      // Inner dome from right to left
+      ctx.arc(toX(0), toY(0), rBackIn * scale, -Math.PI / 2 + angBackIn, -Math.PI / 2 - angBackIn, true);
+      // Left inner lip down to sclera, across 0.5 mm rim, up outer lip
+      ctx.lineTo(toX(-halfIn), toY(Math.sqrt(R_out * R_out - halfIn * halfIn)));
+      ctx.lineTo(toX(-halfOut), toY(Math.sqrt(R_out * R_out - halfOut * halfOut)));
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // True 2D Cutting-Plane Cutout Boundaries for I-125 Seeds (only seeds physically intersected by this plane!)
+    if (showLayer('seeds', true) && doseField) {
+      const seedR = 0.40; // IsoAid IAI-125A outer titanium capsule radius (0.8 mm OD)
+      const seedHalfL = 2.25; // 4.5 mm overall capsule length
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.72)';
+      ctx.strokeStyle = '#0369a1';
+      ctx.lineWidth = 1.5;
+
+      for (const s of doseField.activeSeeds) {
+        const cw = plaqueLocalToWorld(s.x, s.y, s.z, plaqueFrame);
+        // Seed unit axis in world space
+        const uw = {
+          x: s.ux * plaqueFrame.xAxis.x + s.uy * plaqueFrame.yAxis.x + s.uz * plaqueFrame.zAxis.x,
+          y: s.ux * plaqueFrame.xAxis.y + s.uy * plaqueFrame.yAxis.y + s.uz * plaqueFrame.zAxis.y,
+          z: s.ux * plaqueFrame.xAxis.z + s.uy * plaqueFrame.yAxis.z + s.uz * plaqueFrame.zAxis.z
+        };
+        const p0 = { x: cw.x - seedHalfL * uw.x, y: cw.y - seedHalfL * uw.y, z: cw.z - seedHalfL * uw.z };
+        const p1 = { x: cw.x + seedHalfL * uw.x, y: cw.y + seedHalfL * uw.y, z: cw.z + seedHalfL * uw.z };
+        const d0 = p0.x * nPlane.x + p0.y * nPlane.y + p0.z * nPlane.z;
+        const d1 = p1.x * nPlane.x + p1.y * nPlane.y + p1.z * nPlane.z;
+
+        // Case A: Seed lies almost parallel & within capsule radius of the meridional plane (longitudinal cut)
+        if (Math.abs(d0) <= seedR + 0.12 && Math.abs(d1) <= seedR + 0.12) {
+          const uv0 = projUV(p0);
+          const uv1 = projUV(p1);
+          const x0 = toX(uv0.u), y0 = toY(uv0.v);
+          const x1 = toX(uv1.u), y1 = toY(uv1.v);
+          const ang = Math.atan2(y1 - y0, x1 - x0);
+          const lenPx = Math.hypot(x1 - x0, y1 - y0);
+          const radPx = Math.max(2.2, seedR * scale);
+          ctx.save();
+          ctx.translate((x0 + x1) * 0.5, (y0 + y1) * 0.5);
+          ctx.rotate(ang);
+          ctx.beginPath();
+          ctx.roundRect(-lenPx * 0.5, -radPx, lenPx, radPx * 2, radPx);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+          continue;
+        }
+
+        // Case B: Seed crosses the meridional plane (transverse / oblique elliptical cross-section)
+        if ((d0 <= seedR && d1 >= -seedR) || (d1 <= seedR && d0 >= -seedR)) {
+          const denom = d1 - d0;
+          if (Math.abs(denom) < 1e-6) continue;
+          const t = Math.max(0, Math.min(1, -d0 / denom));
+          const pint = {
+            x: p0.x + t * (p1.x - p0.x),
+            y: p0.y + t * (p1.y - p0.y),
+            z: p0.z + t * (p1.z - p0.z)
+          };
+          const distCenter = Math.abs(pint.x * nPlane.x + pint.y * nPlane.y + pint.z * nPlane.z);
+          if (distCenter > seedR + 0.05) continue;
+
+          const uv = projUV(pint);
+          const cosInc = Math.max(0.22, Math.abs(uw.x * nPlane.x + uw.y * nPlane.y + uw.z * nPlane.z));
+          const rMinor = Math.max(2.2, seedR * scale);
+          const rMajor = Math.min(seedHalfL * scale, rMinor / cosInc);
+          const uAxisComp = uw.x * uAxis.x + uw.y * uAxis.y + uw.z * uAxis.z;
+          const vAxisComp = uw.x * nAxis.x + uw.y * nAxis.y + uw.z * nAxis.z;
+          const ellAng = Math.atan2(-vAxisComp, uAxisComp);
+
+          ctx.beginPath();
+          ctx.ellipse(toX(uv.u), toY(uv.v), rMajor, rMinor, ellAng, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    // Draw non-overlapping right-flank isodose labels IN FRONT of plaque & nudged clear of the right gold lip
+    const plaqueHalfOut = Math.min(Math.min(plaqueSize * 0.5, R_out - 0.65) + 0.5, R_out - 0.15);
+    const plaqueLipBottomY = toY(Math.sqrt(Math.max(1, R_out * R_out - plaqueHalfOut * plaqueHalfOut)));
+    const plaqueOuterRightX = toX(plaqueHalfOut) + 5;
+    labelSpots.sort((a, b) => a.y - b.y);
+    let lastY = -999;
+    ctx.save();
+    ctx.font = 'bold 10px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    for (const lb of labelSpots) {
+      const yPos = Math.max(lb.y, lastY + 12);
+      lastY = yPos;
+      const xPos = (showLayer('plaque', true) && yPos <= plaqueLipBottomY + 8)
+        ? Math.max(lb.x, plaqueOuterRightX)
+        : lb.x;
+      ctx.fillStyle = 'rgba(255,255,255,0.88)';
+      const tw = ctx.measureText(lb.text).width;
+      ctx.fillRect(xPos - 2, yPos - 9, tw + 4, 11);
+      ctx.fillStyle = lb.color;
+      ctx.fillText(lb.text, xPos, yPos);
+    }
+    ctx.restore();
+
+    // 7. Central Axis + Rx Depth Arrow (Inner Sclera v = 11 -> Rx v = 11 - rxDepthMm)
+    ctx.save();
+    ctx.strokeStyle = '#0284c7';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(toX(0), toY(R_in));
+    ctx.lineTo(toX(0), toY(-R_in));
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const yScl = toY(R_in);
+    const yRx = toY(R_in - rxDepthMm);
+    ctx.strokeStyle = '#1d4ed8';
+    ctx.fillStyle = '#1d4ed8';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(toX(0), yScl);
+    ctx.lineTo(toX(0), yRx);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(toX(0), yRx, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#1e3a8a';
+    ctx.font = 'bold 10.5px system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(`Rx ${rxDepthMm.toFixed(1)} mm`, toX(0) - 6, (yScl + yRx) * 0.5 + 3);
+    ctx.restore();
+
+    // 8. Optional Color-Coded COMS Central-Axis Reference Points + Top-Left Legend (unified 11px font)
+    if (showComsPoints) {
+      ctx.save();
+      for (const pt of comsDrawPts) {
+        const py = toY(R_in - pt.zMm);
+        const px = toX(0);
+        const isRx = pt.id === 'rx';
+        ctx.beginPath();
+        ctx.arc(px, py, isRx ? 4.4 : 3.6, 0, Math.PI * 2);
+        ctx.fillStyle = pt.color;
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+
+      if (showLegendBox) {
+        const legX = 8;
+        const legY = 8;
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.90)';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.65)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(legX, legY, legW, legH, 7);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = `600 ${legFontSize}px 'Segoe UI', system-ui, sans-serif`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        comsDrawPts.forEach((pt, idx) => {
+          const cyItem = legY + legPadY + idx * legLineH + legLineH * 0.5;
+          ctx.beginPath();
+          ctx.arc(legX + legPadX + legDotR, cyItem, legDotR, 0, Math.PI * 2);
+          ctx.fillStyle = pt.color;
+          ctx.fill();
+          ctx.fillStyle = pt.id === 'rx' ? '#991b1b' : '#334155';
+          ctx.fillText(pt.shortName, legX + legPadX + legDotR * 2 + 5, cyItem + 0.5);
+        });
+      }
+      ctx.restore();
+    }
+
+    // On-canvas zoom hint (only when standalone; unified card renders shared footer bar)
+    if (!params.forPdf && showLegendBox) {
+      ctx.fillStyle = '#64748b';
+      ctx.font = '10px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`Zoom ${this.zoom.toFixed(1)}x · Wheel zoom · Left-drag pan · Dbl-click reset`, 8, h - 7);
+    }
+  }
+}
+
+/**
+ * 4. Cumulative DVH Chart Canvas
+ */
+export class DvhChartCanvas {
+  constructor(canvas) {
+    this.canvas = canvas;
+  }
+
+  render({ results, dvhMaxGy, nBins, rxDoseGy }) {
+    const { ctx, w, h } = prepareCanvas(this.canvas);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, w, h);
+
+    const pad = { l: 52, r: 16, t: 18, b: 32 };
+    const pw = w - pad.l - pad.r;
+    const ph = h - pad.t - pad.b;
+
+    const toX = (gy) => pad.l + (gy / dvhMaxGy) * pw;
+    const toY = (pct) => pad.t + ((100 - pct) / 100) * ph;
+
+    // Grid
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let p = 0; p <= 100; p += 20) {
+      const y = toY(p);
+      ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + pw, y);
+    }
+    const stepGy = dvhMaxGy <= 150 ? 25 : 50;
+    for (let g = 0; g <= dvhMaxGy; g += stepGy) {
+      const x = toX(g);
+      ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ph);
+    }
+    ctx.stroke();
+
+    // Axes
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(pad.l, pad.t); ctx.lineTo(pad.l, pad.t + ph); ctx.lineTo(pad.l + pw, pad.t + ph);
+    ctx.stroke();
+
+    // Rx vertical reference line
+    if (rxDoseGy > 0 && rxDoseGy <= dvhMaxGy) {
+      const xRx = toX(rxDoseGy);
+      ctx.save();
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = 1.3;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(xRx, pad.t); ctx.lineTo(xRx, pad.t + ph);
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = '#dc2626';
+      ctx.font = 'bold 10px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`Rx ${rxDoseGy.toFixed(0)} Gy`, xRx, pad.t - 4);
+    }
+
+    // Curves
+    for (const r of results) {
+      if (r.id === 'sclera') continue; // Sclera peaks at 300-400 Gy; omit from DVH clutter or keep optional
+      ctx.save();
+      ctx.strokeStyle = r.color;
+      ctx.lineWidth = r.isTarget ? 2.5 : 1.5;
+      ctx.beginPath();
+      for (let b = 0; b <= nBins; b++) {
+        const gy = (b / nBins) * dvhMaxGy;
+        const x = toX(gy);
+        const y = toY(r.dvhCurve[b]);
+        if (b === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Labels
+    ctx.fillStyle = '#475569';
+    ctx.font = '10.5px system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    for (let p = 0; p <= 100; p += 20) {
+      ctx.fillText(`${p}%`, pad.l - 5, toY(p) + 3.5);
+    }
+    ctx.textAlign = 'center';
+    for (let g = 0; g <= dvhMaxGy; g += stepGy) {
+      ctx.fillText(`${g}`, toX(g), pad.t + ph + 14);
+    }
+    ctx.fillStyle = '#334155';
+    ctx.font = 'bold 10.5px system-ui, sans-serif';
+    ctx.fillText('Dose (Gy)', pad.l + pw * 0.5, h - 5);
+
+    // Rotated Y-axis label: Volume (%)
+    ctx.save();
+    ctx.translate(13, pad.t + ph * 0.5);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'center';
+    ctx.fillText('Volume (%)', 0, 0);
+    ctx.restore();
+
+    // Compact legend top-right
+    const legendItems = results.filter((r) => r.id !== 'sclera');
+    let ly = pad.t + 10;
+    ctx.textAlign = 'right';
+    ctx.font = '600 9.5px system-ui, sans-serif';
+    for (const item of legendItems) {
+      const label = item.name.split(' (')[0];
+      ctx.fillStyle = item.color;
+      ctx.fillRect(pad.l + pw - 8, ly - 5, 7, 3);
+      ctx.fillStyle = '#334155';
+      ctx.fillText(label, pad.l + pw - 12, ly);
+      ly += 12;
+    }
+  }
+}
+
+/**
+ * 5. Central-Axis Depth-Dose Curve (TG-43 Water vs TG-129 Heterogeneous)
+ */
+export class PddChartCanvas {
+  constructor(canvas) {
+    this.canvas = canvas;
+  }
+
+  render({ pddCurve, rxDepthMm, rxDoseGy, medium }) {
+    const { ctx, w, h } = prepareCanvas(this.canvas);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, w, h);
+
+    const pad = { l: 54, r: 16, t: 18, b: 32 };
+    const pw = w - pad.l - pad.r;
+    const ph = h - pad.t - pad.b;
+
+    const maxZ = 22.0;
+    const isHetOnly = medium === 'tg129_het';
+    let peakDose = rxDoseGy * 1.15;
+    for (const pt of pddCurve) {
+      if (!isHetOnly && pt.tg43Gy > peakDose) peakDose = pt.tg43Gy;
+      if (pt.hetGy > peakDose) peakDose = pt.hetGy;
+    }
+    const niceSteps = [10, 20, 25, 50, 100, 200, 250, 500, 1000];
+    const rawStep = (peakDose * 1.08) / 6;
+    const yStep = niceSteps.find((s) => s >= rawStep) || Math.ceil(rawStep / 500) * 500;
+    const yMax = Math.max(yStep * 2, Math.ceil((peakDose * 1.08) / yStep) * yStep);
+
+    const toX = (z) => pad.l + (z / maxZ) * pw;
+    const toY = (d) => pad.t + (1 - Math.min(1, d / yMax)) * ph;
+
+    // Grid
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let z = 0; z <= 22; z += 5) {
+      const x = toX(z);
+      ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ph);
+    }
+    for (let d = 0; d <= yMax; d += yStep) {
+      const y = toY(d);
+      ctx.moveTo(pad.l, y); ctx.lineTo(pad.l + pw, y);
+    }
+    ctx.stroke();
+
+    // Axes
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(pad.l, pad.t); ctx.lineTo(pad.l, pad.t + ph); ctx.lineTo(pad.l + pw, pad.t + ph);
+    ctx.stroke();
+
+    // Rx depth & dose crosshairs
+    const xRx = toX(rxDepthMm);
+    const yRx = toY(rxDoseGy);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(220, 38, 38, 0.55)';
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(xRx, pad.t); ctx.lineTo(xRx, pad.t + ph);
+    ctx.moveTo(pad.l, yRx); ctx.lineTo(pad.l + pw, yRx);
+    ctx.stroke();
+    ctx.restore();
+
+    // TG-43 Water curve (hidden when Heterogeneity-Corrected mode is active)
+    if (!isHetOnly) {
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      pddCurve.forEach((pt, idx) => {
+        const x = toX(pt.zMm), y = toY(pt.tg43Gy);
+        if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+
+    // TG-129 Heterogeneous curve
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = isHetOnly ? 2.5 : 1.5;
+    ctx.setLineDash(isHetOnly ? [] : [5, 3]);
+    ctx.beginPath();
+    pddCurve.forEach((pt, idx) => {
+      const x = toX(pt.zMm), y = toY(pt.hetGy);
+      if (idx === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Rx point dot
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.arc(xRx, yRx, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Axis ticks & titles
+    ctx.fillStyle = '#475569';
+    ctx.font = '10.5px system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    for (let d = 0; d <= yMax; d += yStep) {
+      ctx.fillText(`${d}`, pad.l - 5, toY(d) + 3.5);
+    }
+    ctx.textAlign = 'center';
+    for (let z = 0; z <= 20; z += 5) {
+      ctx.fillText(`${z}`, toX(z), pad.t + ph + 14);
+    }
+    ctx.fillText('22', toX(22), pad.t + ph + 14);
+    ctx.fillStyle = '#334155';
+    ctx.font = 'bold 10.5px system-ui, sans-serif';
+    ctx.fillText('Depth from Inner Sclera (mm)', pad.l + pw * 0.5, h - 5);
+
+    // Rotated Y-axis label: Dose (Gy)
+    ctx.save();
+    ctx.translate(13, pad.t + ph * 0.5);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'center';
+    ctx.fillText('Dose (Gy)', 0, 0);
+    ctx.restore();
+
+    // Legend
+    ctx.textAlign = 'right';
+    ctx.font = '600 10px system-ui, sans-serif';
+    if (isHetOnly) {
+      ctx.fillStyle = '#d97706';
+      ctx.fillText('— TG-129 Heterogeneity-Corrected (Au+Silastic)', pad.l + pw - 4, pad.t + 12);
+    } else {
+      ctx.fillStyle = '#0284c7';
+      ctx.fillText('— TG-43U1', pad.l + pw - 4, pad.t + 12);
+      ctx.fillStyle = '#d97706';
+      ctx.fillText('--- TG-129 Hetero (Au+Silastic)', pad.l + pw - 4, pad.t + 25);
+    }
+  }
+}

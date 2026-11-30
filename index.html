@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>COMS Eye Plaque Treatment Planning System (Local Browser)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- Sticky Top Bar -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div>
+          <h1>COMS Eye Plaque Treatment Planning System</h1>
+          <span class="subtitle">Local Browser-Based (No PHI Transmitted) · IsoAid IAI-125A · AAPM TG-43U1 / TG-129</span>
+          <span class="author-line">Developed by Choonik Lee, PhD DABR (Last updated 11/30/2026)</span>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <button class="btn btn-accent-outline" id="loadExampleBtn"
+                data-tip-title="Load Clinical Example"
+                data-tip-sub="OD Juxtapapillary Melanoma · 16 mm Notched COMS · 85 Gy">
+          Load Example
+        </button>
+        <button class="btn btn-secondary" id="resetPlanBtn"
+                data-tip-title="Reset Plan"
+                data-tip-sub="Clear current inputs and return to Stand-By">
+          Reset
+        </button>
+        <button class="btn btn-primary" id="exportReportBtn"
+                data-tip-title="Generate 4-Page Pre-Treatment PDF"
+                data-tip-sub="Opens Letter-size clinical planning report in a new tab">
+          Generate PDF Report
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Centered 1000px Single-Column Clinical Workflow -->
+  <main class="page-sheet" id="workspace">
+
+    <!-- 0. Patient Information + Order Form Drop Zone -->
+    <section class="card top-intake-card is-pinned" id="cardPatientIntake">
+      <div class="intake-grid">
+        <div class="intake-patient-col">
+          <div class="card-title-row">
+            <h2>Patient Information</h2>
+            <button type="button" class="pin-btn active" id="pinPatientBtn" aria-pressed="true" aria-label="Pin Patient Information"
+                    data-tip-title="Pin / Unpin Patient Information"
+                    data-tip-sub="Keep Patient Information fixed at top while scrolling">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6a1 1 0 0 1 1-1h1V3H7v2h1a1 1 0 0 1 1 1z"/></svg>
+            </button>
+          </div>
+          <div class="patient-grid-3">
+            <div class="form-row" style="margin-bottom:0;">
+              <label for="patientName">Patient Name</label>
+              <input type="text" id="patientName" class="field-required-pending" placeholder="Last, First" />
+            </div>
+            <div class="form-row" style="margin-bottom:0;">
+              <label for="patientMrn">MRN</label>
+              <input type="text" id="patientMrn" class="field-required-pending" placeholder="e.g. 100200300" />
+            </div>
+            <div class="form-row" style="margin-bottom:0;">
+              <label for="plaqueId">Plaque ID</label>
+              <input type="text" id="plaqueId" class="field-required-pending" placeholder="EP2026-98"
+                     data-tip-title="Plaque ID Format"
+                     data-tip-sub="Format: EPYYYY-NN (e.g. EP2026-98)" />
+            </div>
+          </div>
+        </div>
+
+        <div class="intake-drop-col">
+          <div id="orderDropZone" class="order-dropzone" role="button" tabindex="0">
+            <div class="order-drop-row">
+              <div class="order-drop-text">
+                <div class="order-drop-title">Drop UM Eye Plaque Order Form PDF</div>
+                <div class="order-drop-sub">No PHI is shared over internet. Only local PDF parsing.</div>
+              </div>
+              <button type="button" class="btn btn-primary btn-xs" id="orderBrowseBtn">Browse PDF</button>
+            </div>
+          </div>
+          <div id="orderMiniDrop" class="order-mini-drop hidden" role="button" tabindex="0">
+            <span>Drop another Order Form PDF to replace plan</span>
+          </div>
+          <div id="orderStatusBanner" class="order-status hidden"></div>
+          <input type="file" id="orderFileInput" accept=".pdf" hidden />
+        </div>
+      </div>
+    </section>
+
+    <!-- Implant & Removal Schedule -->
+    <section class="card schedule-card" id="cardSchedule">
+      <h2>Implant &amp; Removal Schedule</h2>
+      <div class="schedule-row-3">
+        <div class="form-row" style="margin-bottom:0;">
+          <label for="implantDateBtn">Implant Date &amp; Time</label>
+          <div class="dt-split-row">
+            <button type="button" class="date-trigger-btn" id="implantDateBtn"
+                    data-tip-title="Select Implant → Removal Range"
+                    data-tip-sub="Click to open 2-month range calendar (Implant &amp; Removal dates)">
+              <span class="dt-text" id="implantDateText">--/--/----</span>
+              <span class="day-inline-pill" id="implantDayBadge"></span>
+              <svg class="cal-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </button>
+            <div class="custom-time-picker" id="implantTimePicker">
+              <input type="text" id="implantTimeInput" class="time-text-input" value="08:30" placeholder="HH:MM" autocomplete="off"
+                     data-tip-title="Implant Time (24h or AM/PM)"
+                     data-tip-sub="Pick a UM standard time (auto-pairs Removal +4d) or type any custom time" />
+              <button type="button" class="time-caret-btn" id="implantTimeBtn" aria-label="Select Implant Time">▾</button>
+              <div class="time-popover hidden" id="implantTimeMenu">
+                <div class="time-pop-hdr">UM Standard Insertion</div>
+                <button type="button" class="time-opt" data-time="08:30"><span>08:30</span><span class="time-opt-sub">→ 13:30 (101.0 hr)</span></button>
+                <button type="button" class="time-opt" data-time="10:30"><span>10:30</span><span class="time-opt-sub">→ 14:00 (99.5 hr)</span></button>
+                <button type="button" class="time-opt" data-time="12:30"><span>12:30</span><span class="time-opt-sub">→ 14:30 (98.0 hr)</span></button>
+                <button type="button" class="time-opt" data-time="14:30"><span>14:30</span><span class="time-opt-sub">→ 15:00 (96.5 hr)</span></button>
+                <div class="time-pop-hint">Or type any custom time (e.g. 09:15)</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-row" style="margin-bottom:0;">
+          <label for="removalDateBtn">Removal Date &amp; Time</label>
+          <div class="dt-split-row">
+            <button type="button" class="date-trigger-btn" id="removalDateBtn"
+                    data-tip-title="Select Removal Date"
+                    data-tip-sub="Click to adjust Removal Date on the 2-month range calendar">
+              <span class="dt-text" id="removalDateText">--/--/----</span>
+              <span class="day-inline-pill" id="removalDayBadge"></span>
+              <svg class="cal-ico" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </button>
+            <div class="custom-time-picker" id="removalTimePicker">
+              <input type="text" id="removalTimeInput" class="time-text-input" value="13:30" placeholder="HH:MM" autocomplete="off"
+                     data-tip-title="Removal Time (24h or AM/PM)"
+                     data-tip-sub="Pick a UM standard removal time or type any custom time" />
+              <button type="button" class="time-caret-btn" id="removalTimeBtn" aria-label="Select Removal Time">▾</button>
+              <div class="time-popover hidden" id="removalTimeMenu">
+                <div class="time-pop-hdr">UM Standard Removal</div>
+                <button type="button" class="time-opt" data-time="13:30"><span>13:30</span><span class="time-opt-sub">08:30 pair</span></button>
+                <button type="button" class="time-opt" data-time="14:00"><span>14:00</span><span class="time-opt-sub">10:30 pair</span></button>
+                <button type="button" class="time-opt" data-time="14:30"><span>14:30</span><span class="time-opt-sub">12:30 pair</span></button>
+                <button type="button" class="time-opt" data-time="15:00"><span>15:00</span><span class="time-opt-sub">14:30 pair</span></button>
+                <div class="time-pop-hint">Or type any custom time (e.g. 16:00)</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-row" style="margin-bottom:0;">
+          <label for="durationHours">Implant Duration</label>
+          <div class="input-unit">
+            <input type="number" id="durationHours" value="101.0" min="1" max="500" step="0.5" />
+            <span>hr</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="schedule-warn-banner hidden" id="scheduleWarnBanner"></div>
+
+      <!-- Expedia-Style Dual-Month Implant -> Removal Range Calendar Popover -->
+      <div class="range-cal-popover hidden" id="dateRangePopover">
+        <div class="range-cal-topbar">
+          <div class="range-cal-status" id="rangeCalStatus">Click Implant Date, then Removal Date</div>
+          <div class="range-cal-nav">
+            <button type="button" class="cal-nav-btn" id="calPrevBtn" aria-label="Previous Month">‹</button>
+            <button type="button" class="cal-nav-btn" id="calNextBtn" aria-label="Next Month">›</button>
+          </div>
+        </div>
+        <div class="range-cal-months" id="rangeCalMonths"></div>
+        <div class="range-cal-footer">
+          <span class="range-cal-summary" id="rangeCalSummary"></span>
+          <div class="range-cal-actions">
+            <button type="button" class="chip chip-xs" id="calPreset4d">+4 Days (UM Standard)</button>
+            <button type="button" class="chip chip-xs" id="calPreset7d">+7 Days (168 hr)</button>
+            <button type="button" class="btn btn-primary btn-xs" id="calDoneBtn">Done</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Treatment Site, Tumor, Plaque & Prescription Setup (with Side-by-Side Fundus & Plaque) -->
+    <section class="card">
+      <h2>Treatment Site, Tumor, Plaque &amp; Prescription</h2>
+
+      <div class="two-col-controls">
+        <!-- Left Sub-Column: Treatment Site, Tumor Dimensions (+ 3D Laterality Face) & COMS Plaque Selection -->
+        <div class="subcol-box">
+          <div class="site-face-grid">
+            <div class="site-face-left">
+              <div class="sub-section-title">Treatment Site</div>
+              <div class="form-row" style="margin-bottom:9px;">
+                <div class="segmented segmented-full field-required-pending" id="eyeToggle">
+                  <button data-eye="OD">OD (Right)</button>
+                  <button data-eye="OS">OS (Left)</button>
+                </div>
+              </div>
+
+              <div class="sub-section-title">Tumor Dimensions</div>
+              <div class="form-grid-3 form-grid-tight">
+                <div class="form-row" style="margin-bottom:0;">
+                  <label for="tumorWidth">W (mm)</label>
+                  <input type="text" id="tumorWidth" class="field-required-pending" inputmode="decimal" value="" placeholder="mm" />
+                </div>
+                <div class="form-row" style="margin-bottom:0;">
+                  <label for="tumorLength">L (mm)</label>
+                  <input type="text" id="tumorLength" class="field-required-pending" inputmode="decimal" value="" placeholder="mm" />
+                </div>
+                <div class="form-row" style="margin-bottom:0;">
+                  <label for="tumorApex">Height (mm)</label>
+                  <input type="text" id="tumorApex" class="field-required-pending" inputmode="decimal" value="" placeholder="mm" />
+                </div>
+              </div>
+              <div class="checkbox-row" style="margin:6px 0 0;">
+                <input type="checkbox" id="noTumorMode" />
+                <label for="noTumorMode">No discrete tumor (e.g. Post-excision)</label>
+              </div>
+            </div>
+
+            <!-- 3D-Shaded Anatomical Laterality Face (Anterior View: Viewer Left = Patient Right OD, Viewer Right = Patient Left OS) -->
+            <div class="face-lat-card field-required-pending" id="faceLateralityCard"
+                 data-tip-title="Patient Eye Laterality (Anterior View)"
+                 data-tip-sub="Click either eye to switch OD (Patient Right) / OS (Patient Left)">
+              <svg viewBox="0 0 120 120" width="108" height="108" class="face-lat-svg" id="faceLateralitySvg" aria-label="Patient Eye Laterality">
+                <defs>
+                  <!-- Studio 3D alabaster/medical mannequin lighting -->
+                  <radialGradient id="faceLight" cx="42%" cy="32%" r="68%">
+                    <stop offset="0%" stop-color="#ffffff" />
+                    <stop offset="48%" stop-color="#e8eef5" />
+                    <stop offset="82%" stop-color="#cbd5e1" />
+                    <stop offset="100%" stop-color="#94a3b8" />
+                  </radialGradient>
+                  <linearGradient id="noseHighlight" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#cbd5e1" stop-opacity="0.7" />
+                    <stop offset="45%" stop-color="#ffffff" stop-opacity="0.95" />
+                    <stop offset="100%" stop-color="#94a3b8" stop-opacity="0.65" />
+                  </linearGradient>
+                  <radialGradient id="socketShade" cx="50%" cy="45%" r="55%">
+                    <stop offset="0%" stop-color="#94a3b8" stop-opacity="0.38" />
+                    <stop offset="100%" stop-color="#94a3b8" stop-opacity="0" />
+                  </radialGradient>
+                  <radialGradient id="activeEyeGlow" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stop-color="#0284c7" stop-opacity="0.52" />
+                    <stop offset="62%" stop-color="#38bdf8" stop-opacity="0.22" />
+                    <stop offset="100%" stop-color="#0284c7" stop-opacity="0" />
+                  </radialGradient>
+                  <filter id="headShadow" x="-15%" y="-10%" width="130%" height="130%">
+                    <feDropShadow dx="0" dy="3" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.16" />
+                  </filter>
+                </defs>
+
+                <!-- Ears (3D shaded) -->
+                <path d="M25 53 C20 53 19 63 21 70 C22.5 74 26 75 27.5 71 Z" fill="#cbd5e1" stroke="#94a3b8" stroke-width="0.9" />
+                <path d="M95 53 C100 53 101 63 99 70 C97.5 74 94 75 92.5 71 Z" fill="#cbd5e1" stroke="#94a3b8" stroke-width="0.9" />
+
+                <!-- Sculpted 3D Head Contour -->
+                <path d="M60 11 C38 11 25 27 25 51 C25 69 31 85 43 94 C50 99.5 55 102 60 102 C65 102 70 99.5 77 94 C89 85 95 69 95 51 C95 27 82 11 60 11 Z"
+                      fill="url(#faceLight)" stroke="#94a3b8" stroke-width="1.0" filter="url(#headShadow)" />
+
+                <!-- Subtle Forehead & Cheekbone 3D Specular Highlights -->
+                <ellipse cx="55" cy="27" rx="16" ry="7" fill="#ffffff" opacity="0.52" />
+                <ellipse cx="41" cy="68" rx="8" ry="4.5" fill="#ffffff" opacity="0.32" />
+                <ellipse cx="79" cy="68" rx="8" ry="4.5" fill="#ffffff" opacity="0.26" />
+
+                <!-- Orbital Sockets Shading -->
+                <ellipse cx="44" cy="57" rx="13" ry="8.5" fill="url(#socketShade)" />
+                <ellipse cx="76" cy="57" rx="13" ry="8.5" fill="url(#socketShade)" />
+
+                <!-- Sculpted Brow Ridges -->
+                <path d="M33 49 Q44 45 54 49" fill="none" stroke="#64748b" stroke-width="1.5" stroke-linecap="round" opacity="0.65" />
+                <path d="M66 49 Q76 45 87 49" fill="none" stroke="#64748b" stroke-width="1.5" stroke-linecap="round" opacity="0.65" />
+
+                <!-- 3D Nasal Bridge & Tip -->
+                <path d="M57 48 L55.5 71 C55.5 73.5 57.5 75 60 75 C62.5 75 64.5 73.5 64.5 71 L63 48 Z" fill="url(#noseHighlight)" />
+                <path d="M55 73 Q60 77 65 73" fill="none" stroke="#64748b" stroke-width="1.0" opacity="0.55" stroke-linecap="round" />
+
+                <!-- Subtle Sculpted Mouth & Chin Plane -->
+                <path d="M49 85 Q60 88.5 71 85" fill="none" stroke="#64748b" stroke-width="1.2" opacity="0.55" stroke-linecap="round" />
+                <path d="M54 90.5 Q60 92.2 66 90.5" fill="none" stroke="#94a3b8" stroke-width="0.9" opacity="0.5" stroke-linecap="round" />
+
+                <!-- PATIENT RIGHT EYE = OD (Viewer's LEFT side, cx=44) -->
+                <g class="face-eye-group" id="faceEyeOD" data-eye-pick="OD">
+                  <circle class="eye-glow-halo" cx="44" cy="57" r="15" fill="url(#activeEyeGlow)" />
+                  <path d="M35 57 Q44 51 53 57 Q44 63 35 57 Z" fill="#ffffff" stroke="#475569" stroke-width="1.0" />
+                  <circle class="eye-iris" cx="44" cy="57" r="4.1" fill="#64748b" />
+                  <circle cx="44" cy="57" r="1.9" fill="#0f172a" />
+                  <circle cx="45.3" cy="55.7" r="0.95" fill="#ffffff" />
+                  <circle class="eye-reticle" cx="44" cy="57" r="9.5" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="3 2" />
+                </g>
+
+                <!-- PATIENT LEFT EYE = OS (Viewer's RIGHT side, cx=76) -->
+                <g class="face-eye-group" id="faceEyeOS" data-eye-pick="OS">
+                  <circle class="eye-glow-halo" cx="76" cy="57" r="15" fill="url(#activeEyeGlow)" />
+                  <path d="M67 57 Q76 51 85 57 Q76 63 67 57 Z" fill="#ffffff" stroke="#475569" stroke-width="1.0" />
+                  <circle class="eye-iris" cx="76" cy="57" r="4.1" fill="#64748b" />
+                  <circle cx="76" cy="57" r="1.9" fill="#0f172a" />
+                  <circle cx="77.3" cy="55.7" r="0.95" fill="#ffffff" />
+                  <circle class="eye-reticle" cx="76" cy="57" r="9.5" fill="none" stroke="#0284c7" stroke-width="1.6" stroke-dasharray="3 2" />
+                </g>
+
+                <!-- Clear R (OD) / L (OS) Anatomical Laterality Labels -->
+                <text x="27" y="116" text-anchor="middle" class="face-lat-tag" id="faceTagOD">R · OD</text>
+                <text x="93" y="116" text-anchor="middle" class="face-lat-tag" id="faceTagOS">L · OS</text>
+              </svg>
+            </div>
+          </div>
+
+          <div class="validation-msg hidden" id="tumorSizeError"></div>
+          <div class="form-row" id="tumorShapeRow" style="margin:8px 0 0;">
+            <label>Tumor Shape <span class="hint">(B-scan US / OCT morphology)</span></label>
+            <div class="segmented segmented-full" id="tumorShapeToggle">
+              <button data-tshape="dome" class="active">Dome</button>
+              <button data-tshape="peak">Peak</button>
+              <button data-tshape="plateau">Plateau</button>
+              <button data-tshape="mushroom">Mushroom</button>
+            </div>
+          </div>
+
+          <div class="subcol-divider"></div>
+          <div class="sub-section-title">Plaque Selection</div>
+          <div class="rec-banner" id="plaqueRecBanner">
+            <span id="plaqueRecText">Recommended: ≥ 14 mm</span>
+            <button type="button" class="chip chip-xs" id="btnApplyRecPlaque">Apply</button>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="form-row" style="margin-bottom:0;">
+              <label for="plaqueSize">Plaque Diameter</label>
+              <select id="plaqueSize" class="field-required-pending">
+                <option value="" selected>— Select Plaque —</option>
+                <option value="10">COMS 10 mm</option>
+                <option value="12">COMS 12 mm</option>
+                <option value="14">COMS 14 mm</option>
+                <option value="16">COMS 16 mm</option>
+                <option value="18">COMS 18 mm</option>
+                <option value="20">COMS 20 mm</option>
+                <option value="22">COMS 22 mm</option>
+              </select>
+            </div>
+            <div class="form-row" style="margin-bottom:0;">
+              <label>Plaque Shape</label>
+              <div class="segmented segmented-full field-required-pending" id="plaqueShapeToggle">
+                <button data-shape="round">Round</button>
+                <button data-shape="notched" id="btnShapeNotched">Notched</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Sub-Column: Separate Prescription & Calculation Physics Model Cards -->
+        <div class="subcol-stack">
+          <div class="subcol-box">
+            <div class="sub-section-title">Prescription (Depth &amp; Dose)</div>
+            <div class="form-grid-2">
+              <div class="form-row" style="margin-bottom:6px;">
+                <label for="rxDepth">Rx Depth <span class="hint" id="rxDepthBasisLabel">(Apex of Tumor)</span></label>
+                <div class="input-unit">
+                  <input type="number" id="rxDepth" value="" placeholder="—" min="0.5" max="15.0" step="0.1" disabled />
+                  <span>mm</span>
+                </div>
+              </div>
+              <div class="form-row" style="margin-bottom:6px;">
+                <label for="rxDose">Rx Dose <span class="hint">(e.g. 85 Gy)</span></label>
+                <div class="input-unit">
+                  <input type="number" id="rxDose" class="field-required-pending" value="" placeholder="85.0" min="10" max="200" step="0.5" />
+                  <span>Gy</span>
+                </div>
+              </div>
+            </div>
+            <div class="checkbox-row" style="margin:4px 0;">
+              <input type="checkbox" id="rxToApex" checked />
+              <label for="rxToApex">Apex of Tumor</label>
+            </div>
+            <div class="checkbox-row" style="margin:4px 0 0;">
+              <input type="checkbox" id="comsMin5mm" />
+              <label for="comsMin5mm">COMS Nominal 5 mm depth</label>
+            </div>
+          </div>
+
+          <div class="subcol-box" style="flex:1;">
+            <div class="sub-section-title">Physics Calculation Model</div>
+            <div class="form-row" style="margin-bottom:0;">
+              <label>Seed Coordinates</label>
+              <div class="segmented segmented-full" id="datasetToggle">
+                <button data-dataset="ps" class="active">PS (Plaque Simulator)</button>
+                <button data-dataset="tg129">AAPM TG-129</button>
+              </div>
+            </div>
+            <div class="compare-note" id="hetCompareNote" style="margin-top:9px;"></div>
+            <div class="source-spec-box">
+              <div class="source-spec-head">Formalism: <strong>AAPM TG-43U1 2D Line-Source</strong></div>
+              <div class="source-spec-head">Source: <strong>IsoAid Advantage IAI-125A</strong> (I-125)</div>
+              <div class="source-spec-grid">
+                <div><span>T½</span><strong>59.43 d</strong></div>
+                <div><span>Λ</span><strong>0.981 cGy/hr/U</strong></div>
+                <div><span>Active L</span><strong>3.0 mm</strong></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Seed Air-Kerma Strength Calculation (IsoAid IAI-125A) — Right Above Fundus & Plaque -->
+      <div class="sk-inline-band">
+        <div class="sub-section-title">Seed Air-Kerma Strength Calculation (IsoAid IAI-125A)</div>
+        <div class="sk-calc-grid">
+          <div class="form-row" style="margin-bottom:0;">
+            <label>Calculation Mode</label>
+            <div class="segmented segmented-full" id="solveModeToggle">
+              <button data-solve="activity" class="active">Solve U/seed</button>
+              <button data-solve="duration">Solve Hours</button>
+              <button data-solve="dose">Solve Rx Gy</button>
+            </div>
+          </div>
+
+          <div class="form-row" style="margin-bottom:0;">
+            <label>Active Seeds</label>
+            <div class="sk-total-box">
+              <span class="sk-seeds-val" id="skActiveSeedsVal">—</span>
+            </div>
+          </div>
+
+          <div class="form-row" style="margin-bottom:0;">
+            <label for="seedActivity">Air-Kerma Strength/Seed (@Implant)</label>
+            <div class="input-unit sk-hero-input">
+              <input type="number" id="seedActivity" value="4.200" min="0.1" max="30" step="0.01" disabled />
+              <span>U/seed</span>
+            </div>
+          </div>
+
+          <div class="form-row" style="margin-bottom:0;">
+            <label>Total Air-Kerma Strength (@Implant)</label>
+            <div class="sk-total-box">
+              <span class="sk-total-val" id="totalActHint">—</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Side-by-Side Interactive Fundus Map & COMS Plaque Seed Loader -->
+      <div class="two-col-viz" style="margin-top:10px;">
+        <div class="viz-box" id="cardFundus">
+          <div class="mini-head">
+            <h3>Retinal / Fundus Map <span class="hint">(Drag tumor freely)</span></h3>
+            <div class="mini-head-actions">
+              <button type="button" class="chip active" id="toggleFundusIsoBtn"
+                      data-tip-title="Retinal Isodose Contours"
+                      data-tip-sub="Toggle 100% / 50% / 25% Rx retinal surface isodose lines">Isodose</button>
+              <div class="segmented" id="fundusViewToggle">
+                <button data-fview="posterior" class="active">Post</button>
+                <button data-fview="anterior">Ant</button>
+              </div>
+              <span class="eye-pill" id="fundusEyePill">OD</span>
+            </div>
+          </div>
+          <div class="fundus-stage">
+            <canvas id="fundusCanvas" class="viz-canvas-lg"></canvas>
+            <div class="fundus-standby-pill hidden" id="fundusStandbyPill">
+              ⚠ Confirm tumor location — drag tumor on Fundus Map
+            </div>
+
+            <!-- Minimalistic Square Clock-Hand Tumor Rotation Dial (Top-Left Corner) -->
+            <div class="fundus-tumor-rot-overlay">
+              <div class="rot-dial-head">
+                <span class="rot-dial-label">Tumor</span>
+                <span class="rot-dial-val rot-val-tumor" id="tumorRotationVal">0°</span>
+              </div>
+              <div class="rot-dial-box rot-dial-tumor" id="tumorRotDial" role="slider" tabindex="0"
+                   aria-label="Tumor Rotation" aria-valuemin="-180" aria-valuemax="180" aria-valuenow="0"
+                   data-tip-title="Tumor Orientation Dial"
+                   data-tip-sub="Drag to rotate elliptical tumor · Wheel ±5° · Double-click to reset 0°">
+                <svg viewBox="0 0 76 76" width="60" height="60" class="rot-dial-svg">
+                  <circle cx="38" cy="38" r="30" fill="#faf5ff" stroke="#d8b4fe" stroke-width="1.3" />
+                  <g stroke="#a855f7" stroke-linecap="round" opacity="0.6">
+                    <line x1="38" y1="9" x2="38" y2="14.5" stroke="#9333ea" stroke-width="2" opacity="1" />
+                    <line x1="67" y1="38" x2="62.5" y2="38" stroke-width="1.5" />
+                    <line x1="38" y1="67" x2="38" y2="62.5" stroke-width="1.5" />
+                    <line x1="9" y1="38" x2="13.5" y2="38" stroke-width="1.5" />
+                    <line x1="52.5" y1="12.9" x2="50.5" y2="16.3" stroke-width="1.1" />
+                    <line x1="63.1" y1="23.5" x2="59.7" y2="25.5" stroke-width="1.1" />
+                    <line x1="63.1" y1="52.5" x2="59.7" y2="50.5" stroke-width="1.1" />
+                    <line x1="52.5" y1="63.1" x2="50.5" y2="59.7" stroke-width="1.1" />
+                    <line x1="23.5" y1="63.1" x2="25.5" y2="59.7" stroke-width="1.1" />
+                    <line x1="12.9" y1="52.5" x2="16.3" y2="50.5" stroke-width="1.1" />
+                    <line x1="12.9" y1="23.5" x2="16.3" y2="25.5" stroke-width="1.1" />
+                    <line x1="23.5" y1="12.9" x2="25.5" y2="16.3" stroke-width="1.1" />
+                  </g>
+                  <g id="tumorRotHand" transform="rotate(0 38 38)">
+                    <line x1="38" y1="38" x2="38" y2="14" stroke="#9333ea" stroke-width="2.4" stroke-linecap="round" />
+                    <circle cx="38" cy="14" r="3.6" fill="#9333ea" stroke="#ffffff" stroke-width="1.3" />
+                  </g>
+                  <circle cx="38" cy="38" r="3.2" fill="#0f172a" />
+                </svg>
+              </div>
+            </div>
+
+            <!-- Minimalistic Square Clock-Hand Plaque Rotation Dial (Bottom-Left Corner) -->
+            <div class="fundus-rot-overlay">
+              <div class="rot-dial-head">
+                <span class="rot-dial-label">Plaque</span>
+                <span class="rot-dial-val" id="plaqueRotationVal">0°</span>
+              </div>
+              <div class="rot-dial-box" id="plaqueRotDial" role="slider" tabindex="0"
+                   aria-label="Plaque Rotation" aria-valuemin="-180" aria-valuemax="180" aria-valuenow="0"
+                   data-tip-title="Plaque Rotation Dial"
+                   data-tip-sub="Drag clock hand · Wheel ±5° · Double-click to reset 0°">
+                <svg viewBox="0 0 76 76" width="60" height="60" class="rot-dial-svg">
+                  <circle cx="38" cy="38" r="30" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.3" />
+                  <g stroke="#94a3b8" stroke-linecap="round">
+                    <line x1="38" y1="9" x2="38" y2="14.5" stroke="#0284c7" stroke-width="2" />
+                    <line x1="67" y1="38" x2="62.5" y2="38" stroke="#64748b" stroke-width="1.5" />
+                    <line x1="38" y1="67" x2="38" y2="62.5" stroke="#64748b" stroke-width="1.5" />
+                    <line x1="9" y1="38" x2="13.5" y2="38" stroke="#64748b" stroke-width="1.5" />
+                    <line x1="52.5" y1="12.9" x2="50.5" y2="16.3" stroke-width="1.1" />
+                    <line x1="63.1" y1="23.5" x2="59.7" y2="25.5" stroke-width="1.1" />
+                    <line x1="63.1" y1="52.5" x2="59.7" y2="50.5" stroke-width="1.1" />
+                    <line x1="52.5" y1="63.1" x2="50.5" y2="59.7" stroke-width="1.1" />
+                    <line x1="23.5" y1="63.1" x2="25.5" y2="59.7" stroke-width="1.1" />
+                    <line x1="12.9" y1="52.5" x2="16.3" y2="50.5" stroke-width="1.1" />
+                    <line x1="12.9" y1="23.5" x2="16.3" y2="25.5" stroke-width="1.1" />
+                    <line x1="23.5" y1="12.9" x2="25.5" y2="16.3" stroke-width="1.1" />
+                  </g>
+                  <g id="plaqueRotHand" transform="rotate(0 38 38)">
+                    <line x1="38" y1="38" x2="38" y2="14" stroke="#0284c7" stroke-width="2.4" stroke-linecap="round" />
+                    <circle cx="38" cy="14" r="3.6" fill="#0284c7" stroke="#ffffff" stroke-width="1.3" />
+                  </g>
+                  <circle cx="38" cy="38" r="3.2" fill="#0f172a" />
+                </svg>
+              </div>
+            </div>
+          </div>
+          <div class="pos-readout fundus-pos-readout" id="tumorPosReadout">
+            Position: <span class="hint">Pending</span><br><span class="hint">Select OD / OS to activate anatomical position</span>
+          </div>
+          <div class="viz-footer-bar">
+            <label class="checkbox-inline" id="lockPlaqueWrap">
+              <input type="checkbox" id="lockPlaqueToTumor" checked />
+              <span>Center Plaque over Tumor</span>
+            </label>
+            <div style="display:flex; gap:4px; align-items:center;">
+              <button type="button" class="chip chip-xs" id="btnCenterCornea"
+                      data-tip-title="Center Plaque on Cornea"
+                      data-tip-sub="Places plaque centered over the Cornea apex (+Z anterior pole) and switches Fundus to Ant view">
+                Center on Cornea
+              </button>
+              <button type="button" class="chip chip-xs" id="btnAimNotch"
+                      data-tip-title="Aim Notch Toward ON"
+                      data-tip-sub="Auto-rotates plaque so the +X notch faces the Optic Nerve (ON)">
+                Aim Notch → ON
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="viz-box" id="cardPlaqueFace">
+          <div class="mini-head">
+            <h3>Plaque Seed Distribution <span class="hint" id="seedCountLabel">Active Seeds: 13/13</span></h3>
+            <div class="mini-head-actions">
+              <button type="button" class="chip chip-xs" id="btnLoadAllSeeds">Load All</button>
+            </div>
+          </div>
+          <canvas id="plaqueLoaderCanvas" class="viz-canvas-lg"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- Full-Width 3D Eye & COMS Plaque Viewport -->
+    <section class="viewport-card viewport-card-full" id="card3d">
+      <div class="viewport-toolbar">
+        <div class="cam-presets">
+          <button class="chip" data-cam="anterior">Anterior</button>
+          <button class="chip" data-cam="side">Side</button>
+          <button class="chip" data-cam="superior">Superior</button>
+          <button class="chip active" data-cam="plaque">Plaque</button>
+          <button class="chip" data-cam="posterior">Posterior</button>
+        </div>
+      </div>
+      <div class="viewport-stage">
+        <div id="viewport3d" class="viewport-3d"></div>
+        <div class="layer-toggles">
+          <div class="layer-group-title">Eye Anatomy</div>
+          <label><input type="checkbox" data-layer="sclera" checked /><i class="ldot" style="background:#cbd5e1"></i>Sclera</label>
+          <label><input type="checkbox" data-layer="cornea" checked /><i class="ldot" style="background:#bae6fd"></i>Cornea</label>
+          <label><input type="checkbox" data-layer="iris" checked /><i class="ldot" style="background:#64748b"></i>Iris</label>
+          <label><input type="checkbox" data-layer="lens" checked /><i class="ldot" style="background:#38bdf8"></i>Lens</label>
+          <label><input type="checkbox" data-layer="ciliary" checked /><i class="ldot" style="background:#8b5cf6"></i>Ciliary Body</label>
+          <label><input type="checkbox" data-layer="retina" /><i class="ldot" style="background:#fca5a5"></i>Inner Retina</label>
+          <label><input type="checkbox" data-layer="macula" checked /><i class="ldot" style="background:#f59e0b"></i>Macula</label>
+          <label><input type="checkbox" data-layer="opticNerve" checked /><i class="ldot" style="background:#fbbf24"></i>Optic Nerve</label>
+          <div class="layer-divider"></div>
+          <div class="layer-group-title">Target &amp; Dose</div>
+          <label><input type="checkbox" data-layer="tumor" checked /><i class="ldot" style="background:#9333ea"></i>Tumor</label>
+          <label><input type="checkbox" data-layer="plaque" checked /><i class="ldot" style="background:#eab308"></i>COMS Plaque</label>
+          <label><input type="checkbox" data-layer="seeds" checked /><i class="ldot" style="background:#0ea5e9"></i>I-125 Seeds</label>
+          <label><input type="checkbox" data-layer="dosePlaneMer" checked /><i class="ldot" style="background:#dc2626"></i>Isodose (Mer.)</label>
+          <label><input type="checkbox" data-layer="dosePlaneTrans" /><i class="ldot" style="background:#0284c7"></i>Isodose (Trans.)</label>
+          <label><input type="checkbox" data-layer="doseGrid" /><i class="ldot" style="background:#64748b"></i>Dose Grid Box</label>
+        </div>
+        <div class="viewport-legend">
+          <span><i class="dot" style="background:#dc2626"></i>100% Rx</span>
+          <span><i class="dot" style="background:#ea580c"></i>50% Rx</span>
+          <span><i class="dot" style="background:#16a34a"></i>25% Rx</span>
+          <span><i class="dot" style="background:#0284c7"></i>10% Rx</span>
+          <span><i class="dot" style="background:#9333ea"></i>Tumor</span>
+          <span><i class="dot" style="background:#eab308"></i>Plaque</span>
+        </div>
+        <div class="viewport-hint">Left-drag rotate · Right-drag pan · Wheel zoom</div>
+      </div>
+    </section>
+
+    <!-- Unified Orthogonal 2D Dose Cross-Sections (Shared Controls & Center Legend) -->
+    <section class="slices-unified-card" id="centerPanel" data-layout="three">
+      <div class="slices-unified-head">
+        <h3>2D Orthogonal Dose Cross-Sections</h3>
+        <div class="mini-head-actions">
+          <button class="chip active" id="toggleComsPtsBtn"
+                  data-tip-title="COMS Central-Axis Points"
+                  data-tip-sub="Show/hide the 6 color-coded COMS reference points &amp; shared legend on both 2D slices">
+            COMS Pts
+          </button>
+          <div class="segmented" id="sliceIsoUnitToggle">
+            <button data-unit="pct">%</button>
+            <button data-unit="gy" class="active">Gy</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="slices-unified-body">
+        <!-- Left: 2D Meridional Plane -->
+        <div class="slice-pane" id="cardSlice">
+          <div class="slice-subhead">
+            <span>Meridional Plane <span class="hint">(Longitudinal)</span></span>
+            <button class="chip view-max-btn" data-max-view="slice" aria-label="Maximize 2D Meridional Slice">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4v4M14 2l-4.5 4.5M6 14H2v-4M2 14l4.5-4.5"/></svg>
+            </button>
+          </div>
+          <canvas id="sliceCanvas"></canvas>
+        </div>
+
+        <!-- Center Shared COMS Reference Legend -->
+        <div class="slices-shared-legend hidden" id="sharedComsLegend"></div>
+
+        <!-- Right: 2D Transverse Plane (Orthogonal 90°) -->
+        <div class="slice-pane" id="cardTransverse">
+          <div class="slice-subhead">
+            <span>Transverse Plane <span class="hint">(Orthogonal 90°)</span></span>
+            <button class="chip view-max-btn" data-max-view="transverse" aria-label="Maximize 2D Transverse Slice">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4v4M14 2l-4.5 4.5M6 14H2v-4M2 14l4.5-4.5"/></svg>
+            </button>
+          </div>
+          <canvas id="sliceTransverseCanvas"></canvas>
+        </div>
+      </div>
+
+      <div class="slice-caution-banner hidden" id="sliceTumorWarnBanner"></div>
+
+      <div class="slices-unified-foot">
+        <span id="sliceZoomHint">Zoom 1.0x · Wheel zoom · Left-drag pan · Dbl-click reset (Synced)</span>
+      </div>
+    </section>
+
+    <!-- Tabbed Clinical Dosimetry Tables -->
+    <section class="card">
+      <div class="tab-bar" id="rightPanelTabs">
+        <button class="tab-btn active" data-rtab="secondcheck">COMS Central Axis Points</button>
+        <button class="tab-btn" data-rtab="substructures">3D Substructures</button>
+        <button class="tab-btn" data-rtab="seedtable">TG-43U1 Parameters</button>
+      </div>
+
+      <!-- TAB 1: COMS Central-Axis Reference Points -->
+      <div id="rtab-secondcheck" class="table-wrap">
+        <table class="dose-table">
+          <thead>
+            <tr>
+              <th>COMS Point <span class="hint" style="font-weight:500;">(0 mm = Inner Sclera)</span></th>
+              <th>Dose (Gy)</th>
+              <th>Dose Rate (cGy/hr)</th>
+              <th>% of Rx</th>
+            </tr>
+          </thead>
+          <tbody id="secondCheckBody"></tbody>
+        </table>
+      </div>
+
+      <!-- TAB 2: 3D Substructures -->
+      <div id="rtab-substructures" class="table-wrap hidden">
+        <table class="dose-table">
+          <thead>
+            <tr>
+              <th>Structure</th>
+              <th>Dmax (Gy)</th>
+              <th>Dmean (Gy)</th>
+              <th>D95 / LDR Ref</th>
+              <th>Dist (mm)</th>
+            </tr>
+          </thead>
+          <tbody id="substructureBody"></tbody>
+        </table>
+      </div>
+
+      <!-- TAB 3: Seed-by-Seed TG-43 Breakdown at Rx Point -->
+      <div id="rtab-seedtable" class="table-wrap schedule-scroll hidden">
+        <table class="dose-table seed-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>r (mm)</th>
+              <th>θ (°)</th>
+              <th>g(r)</th>
+              <th>F(r,θ)</th>
+              <th>Dose (Gy)</th>
+            </tr>
+          </thead>
+          <tbody id="seedPhysicsBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 9. Side-by-Side Cumulative DVH & Central-Axis PDD -->
+    <section class="two-col-cards">
+      <div class="card chart-card">
+        <h2>Cumulative Dose-Volume Histogram (DVH)</h2>
+        <div class="chart-wrap">
+          <canvas id="dvhCanvas"></canvas>
+        </div>
+      </div>
+      <div class="card chart-card">
+        <h2 id="pddChartTitle">Central-Axis Depth-Dose (TG-43U1 vs TG-129)</h2>
+        <div class="chart-wrap">
+          <canvas id="pddCanvas"></canvas>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <div id="uiTooltip" class="ui-tooltip"></div>
+
+  <!-- Sleek Local PDF Parsing Progress Modal -->
+  <div id="pdfParsingModal" class="modal-backdrop hidden" role="status" aria-live="polite">
+    <div class="modal-card parse-progress-card">
+      <div class="parse-progress-head">
+        <div class="parse-spinner" aria-hidden="true"></div>
+        <div>
+          <div class="parse-title">Parsing Order Form PDF</div>
+          <div class="modal-sub" id="pdfParseFileName"></div>
+        </div>
+      </div>
+      <div class="parse-bar-track">
+        <div class="parse-bar-fill" id="pdfParseBarFill" style="width: 18%;"></div>
+      </div>
+      <div class="parse-stage-row">
+        <span id="pdfParseStage">Reading local PDF file (no PHI uploaded)...</span>
+        <span class="parse-pct" id="pdfParsePct">18%</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Order Form Import Review Modal (Dismissed on Acknowledge) -->
+  <div id="orderReviewModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="orderModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="orderModalTitle">Order Form Parsed</h3>
+          <div class="modal-sub" id="orderModalFile"></div>
+        </div>
+        <span class="modal-status-pill ok" id="orderModalBadge">Verified</span>
+      </div>
+      <div class="modal-kv-grid" id="orderModalBody"></div>
+      <div class="modal-warn-box hidden" id="orderModalWarn"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" id="orderModalAckBtn">Acknowledge</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full-Screen Drag & Drop Overlay -->
+  <div id="globalDropOverlay" class="global-drop-overlay hidden">
+    <div class="global-drop-box">
+      <div class="global-drop-title">Drop UM Eye Plaque Order Form PDF</div>
+      <div class="global-drop-sub">Release to auto-parse &amp; start COMS 3D Treatment Planning (100% Local)</div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
