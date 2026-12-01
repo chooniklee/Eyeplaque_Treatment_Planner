@@ -1398,7 +1398,7 @@ export class MeridionalSliceCanvas {
     }
     ctx.restore();
 
-    // 7. Central Axis + Rx Depth Arrow (Inner Sclera v = 11 -> Rx v = 11 - rxDepthMm)
+    // 7. Central Axis dashed line (Inner Sclera v = 11 -> Opposite Retina v = -11)
     ctx.save();
     ctx.strokeStyle = '#0284c7';
     ctx.lineWidth = 1.2;
@@ -1408,25 +1408,6 @@ export class MeridionalSliceCanvas {
     ctx.lineTo(toX(0), toY(-R_in));
     ctx.stroke();
     ctx.setLineDash([]);
-
-    const yScl = toY(R_in);
-    const yRx = toY(R_in - rxDepthMm);
-    ctx.strokeStyle = '#1d4ed8';
-    ctx.fillStyle = '#1d4ed8';
-    ctx.lineWidth = 2.0;
-    ctx.beginPath();
-    ctx.moveTo(toX(0), yScl);
-    ctx.lineTo(toX(0), yRx);
-    ctx.stroke();
-
-    ctx.beginPath();
-    ctx.arc(toX(0), yRx, 3.2, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#1e3a8a';
-    ctx.font = 'bold 10.5px system-ui, sans-serif';
-    ctx.textAlign = 'right';
-    ctx.fillText(`Rx ${rxDepthMm.toFixed(1)} mm`, toX(0) - 6, (yScl + yRx) * 0.5 + 3);
     ctx.restore();
 
     // 8. Optional Color-Coded COMS Central-Axis Reference Points + Top-Left Legend (unified 11px font)
@@ -1470,6 +1451,69 @@ export class MeridionalSliceCanvas {
           ctx.fillText(pt.shortName, legX + legPadX + legDotR * 2 + 5, cyItem + 0.5);
         });
       }
+      ctx.restore();
+    }
+
+    // 9. Topmost Layer: Rx Depth Double-Headed Arrow (↕) & "Rx X.X mm" Label (black with white outline)
+    {
+      const xAxisPx = toX(0);
+      const yScl = toY(R_in);
+      const yRx = toY(R_in - rxDepthMm);
+      const totalSpan = Math.abs(yRx - yScl);
+      const padTop = showComsPoints ? Math.min(3.8, totalSpan * 0.16) : 0.5;
+      const padBot = showComsPoints ? Math.min(4.6, totalSpan * 0.18) : 0.5;
+      const ay0 = yScl + padTop;
+      const ay1 = yRx - padBot;
+      const arrowSpan = Math.max(0, ay1 - ay0);
+      const ahLen = Math.max(2.8, Math.min(5.2, arrowSpan * 0.34));
+      const ahHalfW = Math.max(2.2, Math.min(3.8, ahLen * 0.72));
+
+      const drawDoubleArrowPath = () => {
+        ctx.beginPath();
+        // Vertical shaft
+        ctx.moveTo(xAxisPx, ay0);
+        ctx.lineTo(xAxisPx, ay1);
+        if (arrowSpan >= 5.5) {
+          // Upper arrowhead (pointing up toward Inner Sclera)
+          ctx.moveTo(xAxisPx - ahHalfW, ay0 + ahLen);
+          ctx.lineTo(xAxisPx, ay0);
+          ctx.lineTo(xAxisPx + ahHalfW, ay0 + ahLen);
+          // Lower arrowhead (pointing down toward Rx point)
+          ctx.moveTo(xAxisPx - ahHalfW, ay1 - ahLen);
+          ctx.lineTo(xAxisPx, ay1);
+          ctx.lineTo(xAxisPx + ahHalfW, ay1 - ahLen);
+        }
+      };
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      // White halo behind double-headed arrow
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 4.2;
+      drawDoubleArrowPath();
+      ctx.stroke();
+
+      // Crisp black double-headed arrow on top
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 1.65;
+      drawDoubleArrowPath();
+      ctx.stroke();
+
+      // Rx label (black text with crisp white outline on topmost layer)
+      const rxLabel = `Rx ${rxDepthMm.toFixed(1)} mm`;
+      const labelX = xAxisPx - 7;
+      const labelY = (yScl + yRx) * 0.5;
+      ctx.font = 'bold 11px system-ui, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3.6;
+      ctx.miterLimit = 2;
+      ctx.strokeText(rxLabel, labelX, labelY);
+      ctx.fillStyle = '#000000';
+      ctx.fillText(rxLabel, labelX, labelY);
       ctx.restore();
     }
 

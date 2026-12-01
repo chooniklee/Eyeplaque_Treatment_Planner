@@ -337,6 +337,11 @@ function renderStandbyState() {
   if ($('sliceTumorWarnBanner')) $('sliceTumorWarnBanner').classList.add('hidden');
   if ($('sliceZoomHint')) $('sliceZoomHint').textContent = 'Zoom 1.0x · Wheel zoom · Left-drag pan · Dbl-click reset (Synced)';
   if (viewport3D) viewport3D.setInteractive(false);
+  if ($('viewport3dStandbyOverlay')) {
+    if ($('viewport3dStandbyTitle')) $('viewport3dStandbyTitle').textContent = '3D Eye & COMS Plaque — Stand-By';
+    if ($('viewport3dStandbySub')) $('viewport3dStandbySub').textContent = 'Awaiting required clinical inputs';
+    $('viewport3dStandbyOverlay').classList.remove('hidden');
+  }
 }
 
 // =========================================================================
@@ -618,21 +623,25 @@ function updateReadouts(plan, subs) {
     $('pddChartTitle').textContent = 'Central-Axis Depth-Dose (TG-43U1 vs TG-129)';
   }
 
-  // Tab 1: 3D Substructures Table
-  $('substructureBody').innerHTML = subs.results.map((r) => {
-    const col4 = r.isTarget
-      ? `<strong>${r.d95.toFixed(1)} Gy</strong> <span class="hint">(${r.v100Pct.toFixed(0)}%)</span>`
-      : r.limitGy
-        ? `<span class="status-${r.status}">&lt; ${r.limitGy} Gy</span>`
-        : '<span class="hint">Ref</span>';
-    return `<tr data-tip-title="${r.name}" data-tip-sub="${r.limitNote} · D90: ${r.d90.toFixed(1)} Gy · D50: ${r.d50.toFixed(1)} Gy">
-      <td><span class="st-name"><i class="ldot" style="background:${r.color}"></i>${r.name}</span></td>
-      <td><strong>${r.dMax.toFixed(1)}</strong></td>
-      <td>${r.dMean.toFixed(1)}</td>
-      <td>${col4}</td>
-      <td>${r.minDistMm.toFixed(1)}</td>
-    </tr>`;
-  }).join('');
+  // Tab 1: 3D Substructures Table (remains Stand-By until Fundus location is confirmed)
+  if (!state.tumorPosConfirmed) {
+    $('substructureBody').innerHTML = `<tr><td colspan="5" style="text-align:center;color:#64748b;padding:18px 8px;">Stand-by — confirm ${state.noTumorMode ? 'plaque' : 'tumor'} location on the Retinal / Fundus Map to compute 3D OAR doses.</td></tr>`;
+  } else {
+    $('substructureBody').innerHTML = subs.results.map((r) => {
+      const col4 = r.isTarget
+        ? `<strong>${r.d95.toFixed(1)} Gy</strong> <span class="hint">(${r.v100Pct.toFixed(0)}%)</span>`
+        : r.limitGy
+          ? `<span class="status-${r.status}">&lt; ${r.limitGy} Gy</span>`
+          : '<span class="hint">Ref</span>';
+      return `<tr data-tip-title="${r.name}" data-tip-sub="${r.limitNote} · D90: ${r.d90.toFixed(1)} Gy · D50: ${r.d50.toFixed(1)} Gy">
+        <td><span class="st-name"><i class="ldot" style="background:${r.color}"></i>${r.name}</span></td>
+        <td><strong>${r.dMax.toFixed(1)}</strong></td>
+        <td>${r.dMean.toFixed(1)}</td>
+        <td>${col4}</td>
+        <td>${r.minDistMm.toFixed(1)}</td>
+      </tr>`;
+    }).join('');
+  }
 
   // Tab 2: COMS Central-Axis Reference Points (matching 3D Substructures color-dot row format)
   const pts = [
@@ -672,6 +681,22 @@ function updateReadouts(plan, subs) {
 
 function renderAllVisuals() {
   if (!lastPlan || !lastPlaqueFrame || !lastGrid3D) return;
+
+  if (!state.tumorPosConfirmed) {
+    // Keep 3D Eye Viewport in Stand-By until user confirms tumor/plaque location on the Fundus Map
+    if (viewport3D) viewport3D.setInteractive(false);
+    if ($('viewport3dStandbyOverlay')) {
+      if ($('viewport3dStandbyTitle')) $('viewport3dStandbyTitle').textContent = '3D Eye & COMS Plaque — Stand-By';
+      if ($('viewport3dStandbySub')) {
+        $('viewport3dStandbySub').textContent = `Confirm ${state.noTumorMode ? 'plaque' : 'tumor'} location on the Retinal / Fundus Map`;
+      }
+      $('viewport3dStandbyOverlay').classList.remove('hidden');
+    }
+    render2DCanvases();
+    return;
+  }
+
+  if ($('viewport3dStandbyOverlay')) $('viewport3dStandbyOverlay').classList.add('hidden');
   if (viewport3D) viewport3D.setInteractive(true);
 
   viewport3D.updateScene({
@@ -725,6 +750,27 @@ function render2DCanvases() {
     doseScaleGyPerUnitRate: lastPlan.doseScaleGyPerUnitRate,
     rxDoseGy: lastPlan.rxDoseGy
   });
+
+  // Always render Central-Axis PDD (independent of Fundus tumor location)
+  pddChart.render({
+    pddCurve: lastPlan.pddCurve,
+    rxDepthMm: lastPlan.rxDepthMm,
+    rxDoseGy: lastPlan.rxDoseGy,
+    medium: state.medium
+  });
+
+  // Keep 2D Orthogonal Slices & DVH in Stand-By until Fundus location is confirmed
+  if (!state.tumorPosConfirmed) {
+    const locMsg = `Confirm ${state.noTumorMode ? 'plaque' : 'tumor'} location on the Retinal / Fundus Map`;
+    if ($('sharedComsLegend')) $('sharedComsLegend').classList.add('hidden');
+    if ($('sliceTumorWarnBanner')) $('sliceTumorWarnBanner').classList.add('hidden');
+    if (sliceCanvas) sliceCanvas.resetStandby();
+    if (sliceTransverseCanvas) sliceTransverseCanvas.resetStandby();
+    drawStandbyCanvas($('sliceCanvas'), '2D Meridional Dose Cross-Section — Stand-By', locMsg);
+    drawStandbyCanvas($('sliceTransverseCanvas'), '2D Transverse Dose Cross-Section — Stand-By', locMsg);
+    drawStandbyCanvas($('dvhCanvas'), 'Cumulative DVH — Stand-By', locMsg);
+    return;
+  }
 
   // Update shared COMS legend BEFORE rendering 2D canvases so flex widths are finalized (prevents aspect-ratio stretch!)
   const sharedLeg = $('sharedComsLegend');
@@ -795,12 +841,6 @@ function render2DCanvases() {
       tumorWarnEl.classList.add('hidden');
     }
   }
-  pddChart.render({
-    pddCurve: lastPlan.pddCurve,
-    rxDepthMm: lastPlan.rxDepthMm,
-    rxDoseGy: lastPlan.rxDoseGy,
-    medium: state.medium
-  });
 }
 
 function schedule2DRedraw() {
