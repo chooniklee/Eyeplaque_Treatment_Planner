@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { EYE_ANATOMY, clockAndLimbusToNormal, getOpticDiscNormal, buildLocalFrameFromNormal, evaluateTumorProfile } from './eyeModel.js';
+import { EYE_ANATOMY, clockAndLimbusToNormal, getOpticDiscNormal, buildLocalFrameFromNormal, buildTumorFrameFromNormal, evaluateTumorProfile } from './eyeModel.js';
 
 const DEG2RAD = Math.PI / 180;
 
@@ -390,7 +390,7 @@ export class EyeViewport3D {
   _updateTumorMesh(clockHour, limbusArcMm, widthMm, lengthMm, apexMm, rotationDeg = 0, tumorShape = 'dome') {
     this._clearGroup(this.tumorGroup);
     const tNorm = clockAndLimbusToNormal(clockHour, limbusArcMm);
-    const tFrame = buildLocalFrameFromNormal(tNorm, EYE_ANATOMY.innerRadiusMm, rotationDeg);
+    const tFrame = buildTumorFrameFromNormal(tNorm, EYE_ANATOMY.innerRadiusMm, rotationDeg);
     const rxBase = Math.max(0.6, widthMm * 0.5);
     const ryBase = Math.max(0.6, lengthMm * 0.5);
     const apexH = Math.max(0.3, apexMm);

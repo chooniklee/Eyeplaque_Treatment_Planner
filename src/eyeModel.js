@@ -30,8 +30,8 @@ export const EYE_ANATOMY = {
   ciliaryZMaxMm: 10.4,
   maculaRadiusMm: 1.5,
   opticDiscRadiusMm: 0.9,
-  opticDiscNasalDeg: 15.5,
-  opticDiscSuperiorDeg: 2.0,
+  opticDiscNasalDeg: 22.0,    // Globe-center angle (~4.25 mm retinal arc from Fovea; matches ~15.5 deg visual nodal angle & Plaque Simulator)
+  opticDiscSuperiorDeg: 2.5,  // Globe-center angle (~0.48 mm superior to Fovea)
   opticNerveRadiusMm: 1.6,
   opticNerveLengthMm: 7.5
 };
@@ -183,9 +183,12 @@ export function getOpticDiscNormal(eye = 'OD') {
  */
 export function buildLocalFrameFromNormal(n, originRadiusMm, rotationDeg = 0) {
   const zx = -n.x, zy = -n.y, zz = -n.z;
-  const refX = Math.abs(zz) < 0.9 ? 0 : 1;
+  // Guard only at the exact optical axis pole (|zz| >= 0.9995, within 1.8 deg of pole)
+  // so posterior-pole juxtapapillary plaques never suffer a discontinuous basis flip at ~25.8 mm from Limbus.
+  const nearPole = Math.abs(zz) >= 0.9995;
+  const refX = nearPole ? 1 : 0;
   const refY = 0;
-  const refZ = Math.abs(zz) < 0.9 ? 1 : 0;
+  const refZ = nearPole ? 0 : 1;
 
   let xx = refY * zz - refZ * zy;
   let xy = refZ * zx - refX * zz;
@@ -227,6 +230,58 @@ export function buildLocalFrameFromNormal(n, originRadiusMm, rotationDeg = 0) {
 }
 
 /**
+ * Build a singularity-free tangent frame for the elliptical Tumor using shortest-arc
+ * parallel transport from the Posterior Pole (-Z, Macula):
+ *   - At -Z: baseX = +X (3:00), baseY = +Y (12:00 Superior), zAxis = +Z (inward)
+ *   - C-infinity smooth across the entire posterior hemisphere, Macula, ON, Equator & Ora
+ *     so dragging the tumor near the Macula never causes sudden orientation jumps.
+ *   - rotationDeg matches the clockwise Tumor dial (0 deg = 12:00 vertical, +deg = clockwise).
+ */
+export function buildTumorFrameFromNormal(n, originRadiusMm, rotationDeg = 0) {
+  const nx = n.x, ny = n.y, nz = n.z;
+  const zx = -nx, zy = -ny, zz = -nz;
+  const d = 1 - nz;
+
+  let bxX, bxY, bxZ, byX, byY, byZ;
+  if (d > 1e-4) {
+    bxX = 1 - (nx * nx) / d;
+    bxY = -(nx * ny) / d;
+    bxZ = nx;
+    byX = -(nx * ny) / d;
+    byY = 1 - (ny * ny) / d;
+    byZ = ny;
+  } else {
+    // Anterior cornea apex fallback
+    bxX = -1; bxY = 0; bxZ = 0;
+    byX = 0;  byY = 1; byZ = 0;
+  }
+
+  const rad = rotationDeg * DEG2RAD;
+  const cosR = Math.cos(rad);
+  const sinR = Math.sin(rad);
+
+  // Clockwise rotation on Posterior Fundus Map: +deg tilts 12:00 (baseY) toward 3:00 (baseX)
+  const rxX = bxX * cosR - byX * sinR;
+  const rxY = bxY * cosR - byY * sinR;
+  const rxZ = bxZ * cosR - byZ * sinR;
+
+  const ryX = bxX * sinR + byX * cosR;
+  const ryY = bxY * sinR + byY * cosR;
+  const ryZ = bxZ * sinR + byZ * cosR;
+
+  return {
+    origin: { x: nx * originRadiusMm, y: ny * originRadiusMm, z: nz * originRadiusMm },
+    normal: { x: nx, y: ny, z: nz },
+    xAxis: { x: rxX, y: rxY, z: rxZ },
+    yAxis: { x: ryX, y: ryY, z: ryZ },
+    zAxis: { x: zx, y: zy, z: zz },
+    baseXAxis: { x: bxX, y: bxY, z: bxZ },
+    baseYAxis: { x: byX, y: byY, z: byZ },
+    rotationDeg
+  };
+}
+
+/**
  * Build the COMS Plaque frame whose origin sits at Inner Sclera (R_in = 11.0 mm),
  * matching the official TG-129 / Plaque Simulator seed coordinates (z = 0 inner sclera, z = -2.4 central seed).
  */
@@ -257,14 +312,15 @@ export function computeAimNotchToOnhDeg(eye, clockHour, limbusArcMm) {
 }
 
 /**
- * Physically constrain COMS plaque center on the outer sclera (R_out = 12.0 mm) so the gold shell
- * cannot pass through the episcleral Optic Nerve Sheath (R_sheath = 2.5 mm / 5.0 mm diameter).
+ * Constrain COMS plaque center using a spherical/radial contact approximation on the outer
+ * sclera (R_out = 12.0 mm) around the ON sheath (R_sheath = 2.5 mm / 5.0 mm diameter).
  *
  * - Round plaque (or Notched plaque rotated away from ON):
  *     Solid gold lip (r = plaqueSize/2 + 0.5 mm) stops flush outside the 2.5 mm nerve sheath.
  * - Notched plaque aimed toward ON:
  *     The semicircular notch cutout (centered at halfDia + 0.4 mm, R = 3.0 mm) cradles the
- *     2.5 mm nerve sheath snugly without impaling the optic nerve.
+ *     2.5 mm nerve sheath. The radial collision approximation allows up to 0.25 mm
+ *     of notch contact tolerance, tapering to zero as the notch relief disappears.
  */
 export function clampPlaqueOutsideOpticNerveSheath({
   eye = 'OD',
@@ -287,6 +343,8 @@ export function clampPlaqueOutsideOpticNerveSheath({
   const halfDia = plaqueSize * 0.5;
   const notchAllowed = Boolean(isNotched && plaqueSize >= 12);
   let effectiveRimR = halfDia + 0.5; // solid gold outer lip radius
+  const notchContactToleranceMm = 0.25; // Small visual placement allowance for the notched contact approximation.
+  let notchContactAllowanceMm = 0;
 
   if (notchAllowed) {
     const effRot = autoAimNotch ? computeAimNotchToOnhDeg(eye, clockHour, limbusArcMm) : rotationDeg;
@@ -302,13 +360,16 @@ export function clampPlaqueOutsideOpticNerveSheath({
       const disc = nRad * nRad - nx * nx * Math.sin(phi) * Math.sin(phi);
       if (disc > 0) {
         effectiveRimR = Math.max(2.2, Math.min(effectiveRimR, nx * c - Math.sqrt(disc)));
+        const notchReliefMm = halfDia + 0.5 - effectiveRimR;
+        // Full allowance at the notch center; no allowance at the solid rim.
+        notchContactAllowanceMm = notchContactToleranceMm * Math.min(1, notchReliefMm / (nRad + 0.1));
       }
     }
   }
 
   const alphaRim = Math.asin(Math.min(0.96, effectiveRimR / R_out));
   const alphaSheath = Math.asin(sheathR / R_out);
-  const minAng = alphaRim + alphaSheath;
+  const minAng = alphaRim + alphaSheath - notchContactAllowanceMm / R_out;
 
   if (curAng >= minAng - 1e-4) {
     return { clockHour, limbusArcMm, clamped: false };
@@ -393,7 +454,7 @@ export function buildSubstructureSamples({
   // Adaptive voxel pitch targets ~2,000–2,500 equal-volume voxels for smooth, volumetrically exact DVH & D95/V100.
   if (!noTumorMode && tumorWidthMm > 0 && tumorLengthMm > 0 && tumorApexMm > 0) {
     const tNorm = clockAndLimbusToNormal(tumorClockHour, tumorLimbusArcMm);
-    const tFrame = buildLocalFrameFromNormal(tNorm, R_in, tumorRotationDeg);
+    const tFrame = buildTumorFrameFromNormal(tNorm, R_in, tumorRotationDeg);
     const rxBase = Math.max(0.5, tumorWidthMm * 0.5);  // Circumferential (along xAxis)
     const ryBase = Math.max(0.5, tumorLengthMm * 0.5); // Longitudinal/meridional (along yAxis)
     const apexH = Math.max(0.3, tumorApexMm);

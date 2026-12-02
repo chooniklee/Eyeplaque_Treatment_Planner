@@ -25,7 +25,7 @@
         <div>
           <h1>COMS Eye Plaque Treatment Planning System</h1>
           <span class="subtitle">Local Browser-Based (No PHI Transmitted) · IsoAid IAI-125A · AAPM TG-43U1 / TG-129</span>
-          <span class="author-line">Developed by Choonik Lee, PhD DABR (Last updated 11/30/2026)</span>
+          <span class="author-line">Developed by Choonik Lee, PhD DABR (Last updated 12/02/2026)</span>
         </div>
       </div>
 
@@ -211,7 +211,7 @@
             <div class="site-face-left">
               <div class="sub-section-title">Treatment Site</div>
               <div class="form-row" style="margin-bottom:9px;">
-                <div class="segmented segmented-full field-required-pending" id="eyeToggle">
+                <div class="segmented segmented-full field-required-pending" id="eyeToggle" tabindex="-1">
                   <button data-eye="OD">OD (Right)</button>
                   <button data-eye="OS">OS (Left)</button>
                 </div>
@@ -462,11 +462,11 @@
       <div class="two-col-viz" style="margin-top:10px;">
         <div class="viz-box" id="cardFundus">
           <div class="mini-head">
-            <h3>Retinal / Fundus Map <span class="hint">(Drag tumor freely)</span></h3>
+            <h3>Retinal / Fundus Map <span class="hint">(Drag tumor · Wheel zoom)</span></h3>
             <div class="mini-head-actions">
               <button type="button" class="chip active" id="toggleFundusIsoBtn"
                       data-tip-title="Retinal Isodose Contours"
-                      data-tip-sub="Toggle 100% / 50% / 25% Rx retinal surface isodose lines">Isodose</button>
+                      data-tip-sub="Toggle retinal dose wash and 100% / 50% / 25% Rx contours">Isodose</button>
               <div class="segmented" id="fundusViewToggle">
                 <button data-fview="posterior" class="active">Post</button>
                 <button data-fview="anterior">Ant</button>
@@ -474,6 +474,7 @@
               <span class="eye-pill" id="fundusEyePill">OD</span>
             </div>
           </div>
+
           <div class="fundus-stage">
             <canvas id="fundusCanvas" class="viz-canvas-lg"></canvas>
             <div class="fundus-standby-pill hidden" id="fundusStandbyPill">

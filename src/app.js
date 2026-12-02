@@ -301,6 +301,7 @@ function renderStandbyState() {
   $('substructureBody').innerHTML = standbyRow(5);
   $('seedPhysicsBody').innerHTML = standbyRow(6);
 
+
   drawStandbyCanvas($('fundusCanvas'), 'Retinal / Fundus Map — Stand-By', 'Complete highlighted required fields or drop Order Form PDF');
   if (state.plaqueSize && state.isNotched !== null && plaqueLoader) {
     const previewField = getPlaqueSeeds({
@@ -409,7 +410,7 @@ function recomputeAll(skip3DGrid = false) {
   }
   $('btnShapeNotched').disabled = state.plaqueSize === 10;
 
-  // Physically prevent the COMS plaque from overlapping the episcleral Optic Nerve Sheath (5.0 mm dia)
+  // Check ON sheath collision (always allow placement to follow tumor or manual right-drag; warn on overlap)
   state.plaqueSheathLimited = false;
   if (state.eye && state.plaqueSize && state.isNotched !== null) {
     const clamped = clampPlaqueOutsideOpticNerveSheath({
@@ -422,8 +423,6 @@ function recomputeAll(skip3DGrid = false) {
       autoAimNotch: state.autoAimNotch
     });
     if (clamped.clamped) {
-      state.plaqueClockHour = clamped.clockHour;
-      state.plaqueLimbusArcMm = clamped.limbusArcMm;
       state.plaqueSheathLimited = true;
     }
   }
@@ -594,7 +593,9 @@ function updateReadouts(plan, subs) {
     ? 'Cornea Apex (Anterior Pole)'
     : `${formatClockHour(state.tumorClockHour)} ${tAnat} · ${state.tumorLimbusArcMm.toFixed(1)} mm from Limbus`;
   const sheathTag = state.plaqueSheathLimited
-    ? ' · <strong style="color:#b45309;">Plaque limited by ON sheath</strong>'
+    ? (state.lockPlaqueToTumor && !state.noTumorMode)
+      ? '<br><strong style="color:#dc2626;">⚠ ON sheath collision — uncheck "Center Plaque over Tumor" to offset plaque</strong>'
+      : '<br><strong style="color:#dc2626;">⚠ Plaque overlaps ON sheath</strong>'
     : '';
   const dragHint = (!state.lockPlaqueToTumor && !state.noTumorMode)
     ? '(Left-drag: Tumor · Right-drag: Plaque)'
@@ -1240,6 +1241,7 @@ function applyParsedOrderForm(parsed, fileName = '') {
   if ($('manualPlaqueControls')) $('manualPlaqueControls').classList.add('hidden');
   state.fundusView = 'posterior';
   setSegmentedActive('fundusViewToggle', 'data-fview', 'posterior');
+  if (fundusMap) fundusMap.resetView();
   if (sliceCanvas) sliceCanvas.syncView({ zoom: 1.0, panU: 0, panV: 0 });
   if (sliceTransverseCanvas) sliceTransverseCanvas.syncView({ zoom: 1.0, panU: 0, panV: 0 });
   if ($('sliceZoomHint')) $('sliceZoomHint').textContent = 'Zoom 1.0x · Wheel zoom · Left-drag pan · Dbl-click reset (Synced)';
@@ -1575,6 +1577,7 @@ function init() {
     recomputeAll(false);
   });
   fundusMap = new FundusMapCanvas($('fundusCanvas'), ({ clockHour, limbusArcMm, button }) => {
+    if (!state.eye) return;
     if (button === 2) {
       // Right-click drag moves Plaque independently when Center Plaque over Tumor is unchecked
       if (state.lockPlaqueToTumor && !state.noTumorMode) return;
@@ -1590,6 +1593,7 @@ function init() {
     state.tumorPosConfirmed = true;
     recomputeAll(true);
   });
+
   const updateSliceZoomHint = (zoom) => {
     if ($('sliceZoomHint')) {
       $('sliceZoomHint').textContent = `Zoom ${zoom.toFixed(1)}x · Wheel zoom · Left-drag pan · Dbl-click reset (Synced)`;
@@ -2322,6 +2326,7 @@ function init() {
   $('fundusViewToggle').addEventListener('click', (e) => {
     const btn = e.target.closest('button');
     if (!btn) return;
+
     state.fundusView = btn.dataset.fview;
     setSegmentedActive('fundusViewToggle', 'data-fview', state.fundusView);
     schedule2DRedraw();

@@ -7,7 +7,7 @@
  *   5. PddChartCanvas        : Central-Axis Depth-Dose Curve (TG-43 Water vs TG-129 Hetero)
  */
 
-import { EYE_ANATOMY, clockAndLimbusToNormal, getOpticDiscNormal, buildLocalFrameFromNormal, worldToPlaqueLocal, plaqueLocalToWorld, evaluateTumorProfile } from './eyeModel.js';
+import { EYE_ANATOMY, clockAndLimbusToNormal, getOpticDiscNormal, buildLocalFrameFromNormal, buildTumorFrameFromNormal, worldToPlaqueLocal, plaqueLocalToWorld, evaluateTumorProfile } from './eyeModel.js';
 import { COMS_REF_POINTS, COMS_RX_POINT_COLOR } from './physics.js';
 import { doseColorRGBA } from './viewport3d.js';
 
@@ -310,18 +310,36 @@ export class FundusMapCanvas {
     this.canvas = canvas;
     this.onPickPosition = onPickPosition;
     this._dragging = false;
+    this._panning = false;
+    this._panLastX = 0;
+    this._panLastY = 0;
     this._viewMode = 'posterior';
+    this.zoom = 1.0;
+    this.panX = 0;
+    this.panY = 0;
+    this._lastParams = null;
 
     const computeMaxR = (w, h) => Math.max(32, Math.min((w - 126) * 0.5, (h - 42) * 0.5));
     this._computeMaxR = computeMaxR;
+
+    const clampPan = (w, h) => {
+      if (this.zoom <= 1.001) {
+        this.panX = 0;
+        this.panY = 0;
+        return;
+      }
+      const maxPan = computeMaxR(w, h) * (this.zoom - 0.55);
+      this.panX = Math.max(-maxPan, Math.min(maxPan, this.panX));
+      this.panY = Math.max(-maxPan, Math.min(maxPan, this.panY));
+    };
 
     const handlePointer = (ev) => {
       const rect = canvas.getBoundingClientRect();
       const px = ev.clientX - rect.left;
       const py = ev.clientY - rect.top;
-      const cx = rect.width * 0.5;
-      const cy = rect.height * 0.5;
-      const maxR = computeMaxR(rect.width, rect.height);
+      const cx = rect.width * 0.5 + this.panX;
+      const cy = rect.height * 0.5 + this.panY;
+      const maxR = computeMaxR(rect.width, rect.height) * this.zoom;
 
       const dx = px - cx;
       const dy = -(py - cy);
@@ -354,6 +372,15 @@ export class FundusMapCanvas {
 
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('pointerdown', (e) => {
+      // Middle-drag or Shift+Left-drag pans when zoomed in
+      if (e.button === 1 || (e.button === 0 && e.shiftKey && this.zoom > 1.01)) {
+        e.preventDefault();
+        this._panning = true;
+        this._panLastX = e.clientX;
+        this._panLastY = e.clientY;
+        canvas.setPointerCapture(e.pointerId);
+        return;
+      }
       if (e.button !== 0 && e.button !== 2) return; // Left = Tumor, Right = Plaque (when unlocked)
       this._dragging = true;
       this._dragButton = e.button;
@@ -361,38 +388,93 @@ export class FundusMapCanvas {
       handlePointer(e);
     });
     canvas.addEventListener('pointermove', (e) => {
+      if (this._panning) {
+        const rect = canvas.getBoundingClientRect();
+        this.panX += e.clientX - this._panLastX;
+        this.panY += e.clientY - this._panLastY;
+        this._panLastX = e.clientX;
+        this._panLastY = e.clientY;
+        clampPan(rect.width, rect.height);
+        if (this._lastParams) this.render(this._lastParams);
+        return;
+      }
       if (this._dragging) handlePointer(e);
     });
-    canvas.addEventListener('pointerup', () => { this._dragging = false; });
-    canvas.addEventListener('pointercancel', () => { this._dragging = false; });
+    canvas.addEventListener('pointerup', () => { this._dragging = false; this._panning = false; });
+    canvas.addEventListener('pointercancel', () => { this._dragging = false; this._panning = false; });
+
+    // Mouse-wheel zoom toward cursor (1.0x – 4.0x)
+    canvas.addEventListener('wheel', (e) => {
+      if (!this._lastParams) return;
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const oldZoom = this.zoom;
+      const factor = e.deltaY < 0 ? 1.16 : 1 / 1.16;
+      const newZoom = Math.max(1.0, Math.min(4.0, oldZoom * factor));
+      if (Math.abs(newZoom - oldZoom) < 1e-4) return;
+
+      if (newZoom <= 1.01) {
+        this.zoom = 1.0;
+        this.panX = 0;
+        this.panY = 0;
+      } else {
+        const oldCx = rect.width * 0.5 + this.panX;
+        const oldCy = rect.height * 0.5 + this.panY;
+        const ratio = newZoom / oldZoom;
+        const newCx = mx - (mx - oldCx) * ratio;
+        const newCy = my - (my - oldCy) * ratio;
+        this.zoom = newZoom;
+        this.panX = newCx - rect.width * 0.5;
+        this.panY = newCy - rect.height * 0.5;
+        clampPan(rect.width, rect.height);
+      }
+      this.render(this._lastParams);
+    }, { passive: false });
+
+    // Double-click resets zoom & pan to 1.0x
+    canvas.addEventListener('dblclick', () => {
+      if (this.zoom <= 1.01 && this.panX === 0 && this.panY === 0) return;
+      this.resetView();
+      if (this._lastParams) this.render(this._lastParams);
+    });
   }
 
-  render({
-    eye = 'OD',
-    noTumorMode = false,
-    viewMode = 'posterior',
-    tumorClockHour,
-    tumorLimbusArcMm,
-    tumorWidthMm = 10.0,
-    tumorLengthMm = 10.0,
-    plaqueFrame,
-    plaqueSize,
-    isNotched,
-    doseField,
-    grid3D,
-    doseScaleGyPerUnitRate,
-    rxDoseGy,
-    showIsodose = true,
-    tumorRotationDeg = 0
-  }) {
+  resetView() {
+    this.zoom = 1.0;
+    this.panX = 0;
+    this.panY = 0;
+  }
+
+  render(params) {
+    this._lastParams = params;
+    const {
+      eye = 'OD',
+      noTumorMode = false,
+      viewMode = 'posterior',
+      tumorClockHour,
+      tumorLimbusArcMm,
+      tumorWidthMm = 10.0,
+      tumorLengthMm = 10.0,
+      plaqueFrame,
+      plaqueSize,
+      isNotched,
+      doseField,
+      grid3D,
+      doseScaleGyPerUnitRate,
+      rxDoseGy,
+      showIsodose = true,
+      tumorRotationDeg = 0
+    } = params;
     this._viewMode = viewMode;
     const isAnt = viewMode === 'anterior';
     const { ctx, w, h } = prepareCanvas(this.canvas);
     ctx.clearRect(0, 0, w, h);
 
-    const cx = w * 0.5;
-    const cy = h * 0.5;
-    const maxR = this._computeMaxR(w, h);
+    const cx = w * 0.5 + this.panX;
+    const cy = h * 0.5 + this.panY;
+    const maxR = this._computeMaxR(w, h) * this.zoom;
     const thetaSpan = isAnt ? 180 : (180 - EYE_ANATOMY.limbusThetaDeg);
 
     const radiusForThetaDeg = (thetaDeg) => isAnt
@@ -416,7 +498,7 @@ export class FundusMapCanvas {
     ctx.fill();
 
     // Optional live inner-retina dose colorwash + marching-squares isodose contours on fundus disk
-    if (grid3D && plaqueFrame && doseScaleGyPerUnitRate > 0 && rxDoseGy > 0) {
+    if (showIsodose && grid3D && plaqueFrame && doseScaleGyPerUnitRate > 0 && rxDoseGy > 0) {
       const gridN = 64;
       const off = document.createElement('canvas');
       off.width = gridN;
@@ -619,32 +701,6 @@ export class FundusMapCanvas {
       ctx.stroke();
     }
 
-    // Cardinal labels cleanly outside circle
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#334155';
-    ctx.font = 'bold 11px system-ui, sans-serif';
-    ctx.fillText('12:00 (Sup)', cx, cy - maxR - 7);
-    ctx.fillText('6:00 (Inf)', cx, cy + maxR + 14);
-
-    const leftAnat = eye === 'OD' ? 'Temporal' : 'Nasal';
-    const rightAnat = eye === 'OD' ? 'Nasal' : 'Temporal';
-
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#0369a1';
-    ctx.font = 'bold 11px system-ui, sans-serif';
-    ctx.fillText(leftAnat, cx - maxR - 8, cy - 2);
-    ctx.fillStyle = '#475569';
-    ctx.font = 'bold 10px system-ui, sans-serif';
-    ctx.fillText('9:00', cx - maxR - 8, cy + 11);
-
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#0369a1';
-    ctx.font = 'bold 11px system-ui, sans-serif';
-    ctx.fillText(rightAnat, cx + maxR + 8, cy - 2);
-    ctx.fillStyle = '#475569';
-    ctx.font = 'bold 10px system-ui, sans-serif';
-    ctx.fillText('3:00', cx + maxR + 8, cy + 11);
-
     // Macula or Cornea center landmark
     if (isAnt) {
       const rLimbus = radiusForThetaDeg(EYE_ANATOMY.limbusThetaDeg);
@@ -709,6 +765,8 @@ export class FundusMapCanvas {
     ctx.textAlign = 'center';
     ctx.fillText('ON', odPt.x, odPt.y - 16);
 
+
+
     // Clip Tumor, Plaque Rim & Seeds strictly inside the Fundus disk (prevents anterior cornea overflow in Post view)
     ctx.save();
     ctx.beginPath();
@@ -720,7 +778,7 @@ export class FundusMapCanvas {
     if (!noTumorMode && tumorWidthMm > 0 && tumorLengthMm > 0) {
       const R_in = EYE_ANATOMY.innerRadiusMm;
       const tN = clockAndLimbusToNormal(tumorClockHour, tumorLimbusArcMm);
-      const tFrame = buildLocalFrameFromNormal(tN, R_in, tumorRotationDeg);
+      const tFrame = buildTumorFrameFromNormal(tN, R_in, tumorRotationDeg);
       const rx = Math.min(R_in - 0.3, Math.max(0.5, tumorWidthMm * 0.5));
       const ry = Math.min(R_in - 0.3, Math.max(0.5, tumorLengthMm * 0.5));
 
@@ -797,6 +855,97 @@ export class FundusMapCanvas {
       }
     }
     ctx.restore();
+
+    // Always-visible Cardinal Direction Labels (clamped inside canvas edges even when zoomed in)
+    {
+      const leftAnat = eye === 'OD' ? 'Temporal' : 'Nasal';
+      const rightAnat = eye === 'OD' ? 'Nasal' : 'Temporal';
+      const isZoomed = this.zoom > 1.01;
+      const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+      const drawCardPill = (bx, by, bw, bh) => {
+        if (!isZoomed) return;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, bw, bh, 4);
+        ctx.fill();
+        ctx.stroke();
+      };
+
+      ctx.save();
+      ctx.font = 'bold 11px system-ui, sans-serif';
+      ctx.textBaseline = 'alphabetic';
+
+      // Top: 12:00 (Sup)
+      const supX = clamp(cx, 54, w - 54);
+      const supY = Math.max(15, cy - maxR - 7);
+      const supW = ctx.measureText('12:00 (Sup)').width + 10;
+      drawCardPill(supX - supW * 0.5, supY - 12, supW, 16);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#334155';
+      ctx.fillText('12:00 (Sup)', supX, supY);
+
+      // Bottom: 6:00 (Inf)
+      const infX = clamp(cx, 54, w - 54);
+      const infY = Math.min(h - 7, cy + maxR + 14);
+      const infW = ctx.measureText('6:00 (Inf)').width + 10;
+      drawCardPill(infX - infW * 0.5, infY - 12, infW, 16);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#334155';
+      ctx.fillText('6:00 (Inf)', infX, infY);
+
+      // Left: Temporal / Nasal (9:00)
+      const leftW = Math.max(ctx.measureText(leftAnat).width, 26) + 10;
+      const leftY = clamp(cy, 44, h - 44);
+      const leftRightEdge = Math.max(leftW + 4, cx - maxR - 8);
+      drawCardPill(leftRightEdge - leftW + 4, leftY - 14, leftW, 30);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#0369a1';
+      ctx.font = 'bold 11px system-ui, sans-serif';
+      ctx.fillText(leftAnat, leftRightEdge, leftY - 2);
+      ctx.fillStyle = '#475569';
+      ctx.font = 'bold 10px system-ui, sans-serif';
+      ctx.fillText('9:00', leftRightEdge, leftY + 11);
+
+      // Right: Nasal / Temporal (3:00)
+      ctx.font = 'bold 11px system-ui, sans-serif';
+      const rightW = Math.max(ctx.measureText(rightAnat).width, 26) + 10;
+      const rightY = clamp(cy, 44, h - 44);
+      const rightLeftEdge = Math.min(w - rightW - 4, cx + maxR + 8);
+      drawCardPill(rightLeftEdge - 4, rightY - 14, rightW, 30);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#0369a1';
+      ctx.font = 'bold 11px system-ui, sans-serif';
+      ctx.fillText(rightAnat, rightLeftEdge, rightY - 2);
+      ctx.fillStyle = '#475569';
+      ctx.font = 'bold 10px system-ui, sans-serif';
+      ctx.fillText('3:00', rightLeftEdge, rightY + 11);
+
+      ctx.restore();
+    }
+
+    // Subtle top-right zoom pill when zoomed in
+    if (this.zoom > 1.01) {
+      ctx.save();
+      const zTxt = `Zoom ${this.zoom.toFixed(1)}x · Dbl-click reset`;
+      ctx.font = '600 10px system-ui, sans-serif';
+      const tw = ctx.measureText(zTxt).width;
+      const pw = tw + 12;
+      const ph = 18;
+      const px = w - pw - 8;
+      const py = 8;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+      ctx.beginPath();
+      ctx.roundRect(px, py, pw, ph, 5);
+      ctx.fill();
+      ctx.fillStyle = '#f8fafc';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(zTxt, px + 6, py + ph * 0.5 + 0.5);
+      ctx.restore();
+    }
   }
 }
 
@@ -1137,8 +1286,11 @@ export class MeridionalSliceCanvas {
       // Exact chordal half-base of the rotated W x L elliptical tumor along this cutting plane
       const semiW = Math.max(0.5, tumorWidthMm * 0.5);
       const semiL = Math.max(0.5, tumorLengthMm * 0.5);
-      const cutAng = tumorRotationDeg * DEG2RAD + (isTransverse ? 0 : Math.PI * 0.5);
-      const effSemi = 1 / Math.hypot(Math.cos(cutAng) / semiW, Math.sin(cutAng) / semiL);
+      const tFrameSlice = buildTumorFrameFromNormal(tN, R_in, tumorRotationDeg);
+      const dotX = uAxis.x * tFrameSlice.xAxis.x + uAxis.y * tFrameSlice.xAxis.y + uAxis.z * tFrameSlice.xAxis.z;
+      const dotY = uAxis.x * tFrameSlice.yAxis.x + uAxis.y * tFrameSlice.yAxis.y + uAxis.z * tFrameSlice.yAxis.z;
+      const cutNorm = Math.hypot(dotX, dotY) || 1;
+      const effSemi = 1 / Math.hypot((dotX / cutNorm) / semiW, (dotY / cutNorm) / semiL);
       const halfBase = Math.min(R_in - 0.25, Math.max(0.5, effSemi));
       const halfAngle = Math.asin(halfBase / R_in);
       const apexH = Math.max(0.3, tumorApexMm);
