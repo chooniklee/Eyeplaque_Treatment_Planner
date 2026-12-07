@@ -1197,6 +1197,159 @@ function initResizers() {
 // Frosted-Glass Floating Tooltip & Mouse-Wheel Range Sliders
 // =========================================================================
 function buildTumorDimTooltipSvg(kind) {
+  if (kind === 'retinal_diagram') {
+    return `<div class="tt-svg-wrap"><svg viewBox="0 0 314 264" width="314" height="264" aria-hidden="true">
+      <rect x="0" y="0" width="314" height="264" rx="6" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+      <!-- TOP: Larger Transverse Eye centered at cx=132, cy=58, R=42 -->
+      <text x="10" y="15" font-size="8.5" font-weight="700" fill="#475569">TRANSVERSE (OD)</text>
+      <!-- Optic nerve stub -->
+      <path d="M 92 41 L 76 37 M 92 50 L 76 46" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round"/>
+      <text x="72" y="42" font-size="7.8" font-weight="600" fill="#64748b" text-anchor="end">Optic Nerve</text>
+      <!-- White globe interior + Cornea bulge -->
+      <circle cx="132" cy="58" r="42" fill="#ffffff" stroke="none"/>
+      <path d="M 169 37.6 Q 190 58 169 78.4" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.6"/>
+      <!-- Color-coded outer surface arcs matching the 3 coronal zones -->
+      <!-- 1) Yellow: Posterior hemisphere (Macula <-> Equator) -->
+      <path d="M 132 16 A 42 42 0 1 0 132 100" fill="none" stroke="#f59e0b" stroke-width="4.0" stroke-linecap="round"/>
+      <!-- 2) Red: Equator <-> Ora Serrata -->
+      <path d="M 132 16 A 42 42 0 0 1 158 24.9" fill="none" stroke="#ef4444" stroke-width="4.0" stroke-linecap="round"/>
+      <path d="M 132 100 A 42 42 0 0 0 158 91.1" fill="none" stroke="#ef4444" stroke-width="4.0" stroke-linecap="round"/>
+      <!-- 3) Cyan: Ora Serrata <-> Limbus -->
+      <path d="M 158 24.9 A 42 42 0 0 1 169 37.6" fill="none" stroke="#06b6d4" stroke-width="4.0" stroke-linecap="round"/>
+      <path d="M 158 91.1 A 42 42 0 0 0 169 78.4" fill="none" stroke="#06b6d4" stroke-width="4.0" stroke-linecap="round"/>
+      <!-- Optic axis & Camera on anterior right -->
+      <line x1="82" y1="58" x2="238" y2="58" stroke="#94a3b8" stroke-width="0.95" stroke-dasharray="3 2"/>
+      <rect x="244" y="50" width="20" height="16" rx="2.5" fill="#334155"/>
+      <polygon points="244,54 238,50.5 238,65.5 244,62" fill="#475569"/>
+      <circle cx="254" cy="58" r="3.8" fill="#bae6fd"/>
+      <path d="M 232 58 L 217 58 M 221.5 54.5 L 216.5 58 L 221.5 61.5" fill="none" stroke="#0284c7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="254" y="76" font-size="8.2" font-weight="700" fill="#334155" text-anchor="middle">Camera</text>
+      <text x="254" y="85" font-size="7.2" fill="#64748b" text-anchor="middle">(Anterior)</text>
+      <!-- Macula & Optic Disc -->
+      <circle cx="90" cy="58" r="2.8" fill="#f59e0b" stroke="#92400e" stroke-width="1.0"/>
+      <circle cx="92.5" cy="46.5" r="2.8" fill="#92400e"/>
+      <text x="82" y="67" font-size="8" font-weight="700" fill="#b45309" text-anchor="end">Macula</text>
+      <!-- Sample lesions A (posterior/yellow) & B (anterior/red) -->
+      <ellipse cx="107" cy="84" rx="8" ry="3.6" transform="rotate(28 107 84)" fill="rgba(147,51,234,0.38)" stroke="#7e22ce" stroke-width="1.2"/>
+      <text x="95" y="96" font-size="8.5" font-weight="800" fill="#7e22ce">A</text>
+      <ellipse cx="145" cy="24" rx="6.5" ry="3" transform="rotate(16 145 24)" fill="rgba(147,51,234,0.38)" stroke="#7e22ce" stroke-width="1.2"/>
+      <text x="145" y="13" font-size="8.5" font-weight="800" fill="#7e22ce" text-anchor="middle">B</text>
+      <!-- Vertical Equator (132), Ora (158), Limbus (169) planes & aligned drop lines -->
+      <line x1="132" y1="16" x2="132" y2="155" stroke="#b45309" stroke-width="1.05" stroke-dasharray="2.5 2"/>
+      <path d="M 129.5 151.5 L 132 156 L 134.5 151.5" fill="none" stroke="#b45309" stroke-width="1.1" stroke-linecap="round"/>
+      <line x1="158" y1="24.9" x2="158" y2="153" stroke="#dc2626" stroke-width="1.05" stroke-dasharray="2.5 2"/>
+      <path d="M 155.5 149.5 L 158 154 L 160.5 149.5" fill="none" stroke="#dc2626" stroke-width="1.1" stroke-linecap="round"/>
+      <line x1="169" y1="37.6" x2="169" y2="150" stroke="#0891b2" stroke-width="1.1" stroke-dasharray="2.5 2"/>
+      <path d="M 166.5 146.5 L 169 151 L 171.5 146.5" fill="none" stroke="#0891b2" stroke-width="1.1" stroke-linecap="round"/>
+      <!-- Clean inline plane tags between top and bottom -->
+      <rect x="108" y="112" width="38" height="13" rx="3" fill="#fffbeb" stroke="#f59e0b" stroke-width="0.9"/>
+      <text x="127" y="121.2" font-size="7.5" font-weight="700" fill="#b45309" text-anchor="middle">Equator</text>
+      <rect x="148" y="112" width="24" height="13" rx="3" fill="#fef2f2" stroke="#ef4444" stroke-width="0.9"/>
+      <text x="160" y="121.2" font-size="7.5" font-weight="700" fill="#dc2626" text-anchor="middle">Ora</text>
+      <rect x="174" y="112" width="36" height="13" rx="3" fill="#ecfeff" stroke="#06b6d4" stroke-width="0.9"/>
+      <text x="192" y="121.2" font-size="7.5" font-weight="700" fill="#0e7490" text-anchor="middle">Limbus</text>
+      <!-- BOTTOM: Coronal Retinal Diagram sharing exact center cx=132, cy=182 -->
+      <text x="10" y="144" font-size="8.5" font-weight="700" fill="#475569">CORONAL</text>
+      <text x="10" y="154" font-size="7.8" font-weight="600" fill="#64748b">Retinal Diagram</text>
+      <!-- 3 Color-Coded Concentric Zones -->
+      <circle cx="132" cy="182" r="48" fill="rgba(6,182,212,0.22)" stroke="#0891b2" stroke-width="1.5"/>
+      <circle cx="132" cy="182" r="38" fill="rgba(255,255,255,0.85)" stroke="none"/>
+      <circle cx="132" cy="182" r="38" fill="rgba(239,68,68,0.20)" stroke="#dc2626" stroke-width="1.1" stroke-dasharray="3 2"/>
+      <circle cx="132" cy="182" r="26" fill="rgba(255,255,255,0.90)" stroke="none"/>
+      <circle cx="132" cy="182" r="26" fill="rgba(245,158,11,0.24)" stroke="#d97706" stroke-width="1.1" stroke-dasharray="3 2"/>
+      <line x1="84" y1="182" x2="180" y2="182" stroke="rgba(100,116,139,0.35)" stroke-width="0.9"/>
+      <line x1="132" y1="134" x2="132" y2="230" stroke="rgba(100,116,139,0.35)" stroke-width="0.9"/>
+      <!-- Macula (center) & ON (right/nasal for OD) -->
+      <circle cx="132" cy="182" r="3.4" fill="rgba(245,158,11,0.45)" stroke="#b45309" stroke-width="1.1"/>
+      <circle cx="141" cy="180.5" r="2.6" fill="#92400e"/>
+      <!-- Projected lesions A (inside yellow Equator) & B (inside red Equator-Ora) -->
+      <ellipse cx="118" cy="186" rx="6" ry="3.4" fill="rgba(147,51,234,0.38)" stroke="#7e22ce" stroke-width="1.1"/>
+      <text x="118" y="179" font-size="8" font-weight="800" fill="#7e22ce" text-anchor="middle">A</text>
+      <ellipse cx="163" cy="182" rx="4.5" ry="3" fill="rgba(147,51,234,0.38)" stroke="#7e22ce" stroke-width="1.1"/>
+      <text x="163" y="175" font-size="8" font-weight="800" fill="#7e22ce" text-anchor="middle">B</text>
+      <!-- Right-side color-coded zone legend -->
+      <g transform="translate(192, 154)">
+        <rect x="0" y="0" width="9" height="9" rx="2" fill="rgba(245,158,11,0.45)" stroke="#d97706" stroke-width="1"/>
+        <text x="13" y="7.5" font-size="7.8" font-weight="700" fill="#92400e">Macula → Equator</text>
+        <rect x="0" y="16" width="9" height="9" rx="2" fill="rgba(239,68,68,0.38)" stroke="#dc2626" stroke-width="1"/>
+        <text x="13" y="23.5" font-size="7.8" font-weight="700" fill="#b91c1c">Equator → Ora</text>
+        <rect x="0" y="32" width="9" height="9" rx="2" fill="rgba(6,182,212,0.38)" stroke="#0891b2" stroke-width="1"/>
+        <text x="13" y="39.5" font-size="7.8" font-weight="700" fill="#0e7490">Ora → Limbus</text>
+        <circle cx="4.5" cy="52" r="3" fill="#92400e"/>
+        <text x="13" y="54.8" font-size="7.5" font-weight="600" fill="#475569">Macula / ON</text>
+      </g>
+      <text x="132" y="241" font-size="7.8" font-weight="700" fill="#475569" text-anchor="middle">Inferior</text>
+      <text x="304" y="256" font-size="7" font-style="italic" fill="#94a3b8" text-anchor="end">Ref: Astrahan et al., Med. Phys. 1993</text>
+    </svg></div>`;
+  }
+  if (kind === 'cornea_diagram') {
+    return `<div class="tt-svg-wrap"><svg viewBox="0 0 314 264" width="314" height="264" aria-hidden="true">
+      <rect x="0" y="0" width="314" height="264" rx="6" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+      <!-- TOP: Same Transverse Eye centered at cx=132, cy=58, R=42 -->
+      <text x="10" y="15" font-size="8.5" font-weight="700" fill="#475569">TRANSVERSE (OD)</text>
+      <path d="M 92 41 L 76 37 M 92 50 L 76 46" stroke="#94a3b8" stroke-width="1.6" stroke-linecap="round"/>
+      <text x="72" y="42" font-size="7.8" font-weight="600" fill="#64748b" text-anchor="end">Optic Nerve</text>
+      <circle cx="132" cy="58" r="42" fill="#ffffff" stroke="none"/>
+      <!-- Highlighted Cornea bulge on anterior right -->
+      <path d="M 169 37.6 Q 190 58 169 78.4" fill="rgba(56,189,248,0.34)" stroke="#0284c7" stroke-width="2.4"/>
+      <path d="M 132 16 A 42 42 0 1 0 132 100" fill="none" stroke="#f59e0b" stroke-width="4.0" stroke-linecap="round"/>
+      <path d="M 132 16 A 42 42 0 0 1 158 24.9" fill="none" stroke="#ef4444" stroke-width="4.0" stroke-linecap="round"/>
+      <path d="M 132 100 A 42 42 0 0 0 158 91.1" fill="none" stroke="#ef4444" stroke-width="4.0" stroke-linecap="round"/>
+      <path d="M 158 24.9 A 42 42 0 0 1 169 37.6" fill="none" stroke="#06b6d4" stroke-width="4.0" stroke-linecap="round"/>
+      <path d="M 158 91.1 A 42 42 0 0 0 169 78.4" fill="none" stroke="#06b6d4" stroke-width="4.0" stroke-linecap="round"/>
+      <!-- Optic axis & Camera on anterior right -->
+      <line x1="82" y1="58" x2="238" y2="58" stroke="#94a3b8" stroke-width="0.95" stroke-dasharray="3 2"/>
+      <rect x="244" y="50" width="20" height="16" rx="2.5" fill="#334155"/>
+      <polygon points="244,54 238,50.5 238,65.5 244,62" fill="#475569"/>
+      <circle cx="254" cy="58" r="3.8" fill="#bae6fd"/>
+      <path d="M 232 58 L 217 58 M 221.5 54.5 L 216.5 58 L 221.5 61.5" fill="none" stroke="#0284c7" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="254" y="76" font-size="8.2" font-weight="700" fill="#334155" text-anchor="middle">Camera</text>
+      <text x="254" y="85" font-size="7.2" fill="#64748b" text-anchor="middle">(Anterior)</text>
+      <!-- Corneal / Limbal lesion C at anterior pole -->
+      <ellipse cx="177" cy="49" rx="4.2" ry="6.2" transform="rotate(-18 177 49)" fill="rgba(147,51,234,0.40)" stroke="#7e22ce" stroke-width="1.2"/>
+      <text x="187" y="42" font-size="8.5" font-weight="800" fill="#7e22ce">C</text>
+      <circle cx="90" cy="58" r="2.6" fill="#f59e0b" stroke="#92400e" stroke-width="0.9"/>
+      <text x="82" y="67" font-size="8" font-weight="700" fill="#b45309" text-anchor="end">Macula</text>
+      <!-- Vertical Equator (132), Ora (158), Limbus (169) reference lines -->
+      <line x1="132" y1="16" x2="132" y2="100" stroke="#b45309" stroke-width="1.0" stroke-dasharray="2.5 2"/>
+      <line x1="158" y1="24.9" x2="158" y2="91.1" stroke="#dc2626" stroke-width="1.0" stroke-dasharray="2.5 2"/>
+      <line x1="169" y1="37.6" x2="169" y2="78.4" stroke="#0891b2" stroke-width="1.1" stroke-dasharray="2.5 2"/>
+      <!-- Downward unfolding indicator from Cornea center -->
+      <path d="M 176 74 Q 176 112 132 128" fill="none" stroke="#0284c7" stroke-width="1.3" stroke-dasharray="3 2"/>
+      <path d="M 136 123.5 L 131.5 128.5 L 137.5 129.5" fill="none" stroke="#0284c7" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="148" y="109" width="76" height="14" rx="3" fill="#e0f2fe" stroke="#0284c7" stroke-width="0.9"/>
+      <text x="186" y="118.5" font-size="7.4" font-weight="700" fill="#0369a1" text-anchor="middle">Cornea at Center</text>
+      <!-- BOTTOM: Cornea-Centered Anterior Pole Diagram (cx=132, cy=182) -->
+      <text x="10" y="144" font-size="8.5" font-weight="700" fill="#475569">ANTERIOR POLE</text>
+      <text x="10" y="154" font-size="7.8" font-weight="600" fill="#64748b">Cornea-Centered</text>
+      <!-- Inverted concentric color zones: Yellow outer -> Red -> Cyan -> Blue Cornea center -->
+      <circle cx="132" cy="182" r="48" fill="rgba(245,158,11,0.22)" stroke="#d97706" stroke-width="1.3"/>
+      <circle cx="132" cy="182" r="34" fill="rgba(255,255,255,0.88)" stroke="none"/>
+      <circle cx="132" cy="182" r="34" fill="rgba(239,68,68,0.20)" stroke="#dc2626" stroke-width="1.1" stroke-dasharray="3 2"/>
+      <circle cx="132" cy="182" r="22" fill="rgba(255,255,255,0.88)" stroke="none"/>
+      <circle cx="132" cy="182" r="22" fill="rgba(6,182,212,0.24)" stroke="#0891b2" stroke-width="1.1" stroke-dasharray="3 2"/>
+      <circle cx="132" cy="182" r="13" fill="rgba(56,189,248,0.34)" stroke="#0284c7" stroke-width="1.4"/>
+      <line x1="84" y1="182" x2="180" y2="182" stroke="rgba(100,116,139,0.35)" stroke-width="0.9"/>
+      <line x1="132" y1="134" x2="132" y2="230" stroke="rgba(100,116,139,0.35)" stroke-width="0.9"/>
+      <!-- Cornea center dot & corneal/limbal lesion C -->
+      <circle cx="132" cy="182" r="2.4" fill="#0284c7"/>
+      <ellipse cx="136" cy="176" rx="5.2" ry="4" fill="rgba(147,51,234,0.40)" stroke="#7e22ce" stroke-width="1.1"/>
+      <text x="145" y="172" font-size="8" font-weight="800" fill="#7e22ce">C</text>
+      <!-- Right-side color-coded zone legend -->
+      <g transform="translate(192, 148)">
+        <rect x="0" y="0" width="9" height="9" rx="2" fill="rgba(56,189,248,0.42)" stroke="#0284c7" stroke-width="1"/>
+        <text x="13" y="7.5" font-size="7.8" font-weight="700" fill="#0369a1">Cornea (center)</text>
+        <rect x="0" y="16" width="9" height="9" rx="2" fill="rgba(6,182,212,0.38)" stroke="#0891b2" stroke-width="1"/>
+        <text x="13" y="23.5" font-size="7.8" font-weight="700" fill="#0e7490">Limbus → Ora</text>
+        <rect x="0" y="32" width="9" height="9" rx="2" fill="rgba(239,68,68,0.38)" stroke="#dc2626" stroke-width="1"/>
+        <text x="13" y="39.5" font-size="7.8" font-weight="700" fill="#b91c1c">Ora → Equator</text>
+        <rect x="0" y="48" width="9" height="9" rx="2" fill="rgba(245,158,11,0.42)" stroke="#d97706" stroke-width="1"/>
+        <text x="13" y="55.5" font-size="7.8" font-weight="700" fill="#92400e">Equator → Macula</text>
+      </g>
+      <text x="132" y="241" font-size="7.8" font-weight="700" fill="#475569" text-anchor="middle">Inferior</text>
+      <text x="304" y="256" font-size="7" font-style="italic" fill="#94a3b8" text-anchor="end">Anterior segment / corneal plaque view</text>
+    </svg></div>`;
+  }
   if (kind === 'height') {
     return `<div class="tt-svg-wrap"><svg viewBox="0 0 232 106" width="232" height="106" aria-hidden="true">
       <rect x="0" y="0" width="232" height="106" rx="6" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
@@ -1267,23 +1420,42 @@ function buildTumorDimTooltipSvg(kind) {
 
 function initTooltipsAndSliders() {
   const tip = $('uiTooltip');
+  const positionTip = (e) => {
+    const pad = 12;
+    const gap = 14;
+    // Measure natural width away from the right edge so fixed positioning never shrink-wraps it
+    const tw = tip.offsetWidth;
+    const th = tip.offsetHeight;
+    let x = e.clientX + gap;
+    if (x + tw > window.innerWidth - pad) {
+      // Flip cleanly to the LEFT of the cursor when near the right viewport edge
+      x = Math.max(pad, e.clientX - tw - gap);
+    }
+    let y = e.clientY + gap;
+    if (y + th > window.innerHeight - pad) {
+      y = Math.max(pad, e.clientY - th - gap);
+    }
+    tip.style.left = `${x}px`;
+    tip.style.top = `${y}px`;
+  };
   document.addEventListener('pointerover', (e) => {
     const target = e.target.closest('[data-tip-title], [data-tip-sub]');
     if (!target) return;
     const t = target.getAttribute('data-tip-title');
     const s = target.getAttribute('data-tip-sub');
     const svgKind = target.getAttribute('data-tip-svg');
+    tip.classList.toggle('tt-wide', svgKind === 'retinal_diagram' || svgKind === 'cornea_diagram');
+    tip.style.left = '0px';
+    tip.style.top = '0px';
     tip.innerHTML = (t ? `<div class="tt-title">${t}</div>` : '')
       + (s ? `<div class="tt-sub">${s}</div>` : '')
       + (svgKind ? buildTumorDimTooltipSvg(svgKind) : '');
     tip.classList.add('visible');
+    positionTip(e);
   });
   document.addEventListener('pointermove', (e) => {
     if (!tip.classList.contains('visible')) return;
-    const x = Math.min(window.innerWidth - tip.offsetWidth - 12, e.clientX + 14);
-    const y = Math.min(window.innerHeight - tip.offsetHeight - 12, e.clientY + 14);
-    tip.style.left = `${Math.max(8, x)}px`;
-    tip.style.top = `${Math.max(8, y)}px`;
+    positionTip(e);
   });
   document.addEventListener('pointerout', (e) => {
     if (e.target.closest('[data-tip-title], [data-tip-sub]')) {
@@ -2446,14 +2618,15 @@ function init() {
       schedule2DRedraw();
     });
   }
-  $('fundusViewToggle').addEventListener('click', (e) => {
-    const btn = e.target.closest('button');
-    if (!btn) return;
-
-    state.fundusView = btn.dataset.fview;
-    setSegmentedActive('fundusViewToggle', 'data-fview', state.fundusView);
-    schedule2DRedraw();
-  });
+  if ($('fundusViewToggle')) {
+    $('fundusViewToggle').addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      state.fundusView = btn.dataset.fview;
+      setSegmentedActive('fundusViewToggle', 'data-fview', state.fundusView);
+      schedule2DRedraw();
+    });
+  }
   $('toggleComsPtsBtn').addEventListener('click', () => {
     state.showComsPoints = !state.showComsPoints;
     $('toggleComsPtsBtn').classList.toggle('active', state.showComsPoints);

@@ -418,8 +418,14 @@
                         data-tip-title="Retinal Isodose Contours"
                         data-tip-sub="Toggle retinal dose wash and 100% / 50% / 25% Rx contours">Isodose</button>
                 <div class="segmented" id="fundusViewToggle">
-                  <button data-fview="posterior" class="active">Post</button>
-                  <button data-fview="anterior">Ant</button>
+                  <button data-fview="posterior" class="active"
+                          data-tip-title="Macula-Centered Retinal Diagram"
+                          data-tip-sub="Anterior ophthalmoscopic projection unfolded from Macula → Equator → Ora → Limbus"
+                          data-tip-svg="retinal_diagram">Macula</button>
+                  <button data-fview="anterior"
+                          data-tip-title="Cornea-Centered Anterior View"
+                          data-tip-sub="Anterior pole projection unfolded from Cornea → Limbus → Ora → Equator (for corneal / iris / limbal lesions)"
+                          data-tip-svg="cornea_diagram">Cornea</button>
                 </div>
                 <span class="eye-pill" id="fundusEyePill">OD</span>
               </div>

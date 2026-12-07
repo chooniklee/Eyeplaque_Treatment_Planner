@@ -1773,10 +1773,31 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   transition: opacity 0.14s ease, transform 0.14s ease;
 }
 .ui-tooltip.visible { opacity: 1; transform: translateY(0); }
+.ui-tooltip.tt-wide { width: min(404px, calc(100vw - 24px)); max-width: 412px; padding: 9px 13px; }
+.ui-tooltip.tt-wide .tt-title { font-size: 13.5px; }
+.ui-tooltip.tt-wide .tt-sub { font-size: 12px; line-height: 1.4; }
 .ui-tooltip .tt-title { font-weight: 700; color: #0f172a; margin-bottom: 2px; }
 .ui-tooltip .tt-sub { color: #475569; font-size: 11.5px; }
 .ui-tooltip .tt-svg-wrap { margin-top: 6px; line-height: 0; }
 .ui-tooltip .tt-svg-wrap svg { display: block; width: 100%; height: auto; }
+.fundus-title-tip { cursor: help; }
+.info-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #e0f2fe;
+  border: 1px solid #7dd3fc;
+  color: #0369a1;
+  font-size: 9.5px;
+  font-weight: 800;
+  font-style: italic;
+  font-family: Georgia, serif;
+  vertical-align: 1px;
+  margin-left: 2px;
+}
 
 /* Global Drag & Drop Overlay (GPU-fast solid dim; no full-screen backdrop-filter over WebGL!) */
 .global-drop-overlay {

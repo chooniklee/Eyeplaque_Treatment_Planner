@@ -353,7 +353,7 @@ export async function generateComsPdfReport({
   y = drawSectionTitle('6. Retinal / Fundus Polar Diagram', y);
   const fundusHeroH = 134;
   const fundusCaption = state.tumorPosConfirmed
-    ? `Fundus Polar Diagram (${state.eye}, ${state.fundusView === 'anterior' ? 'Anterior' : 'Posterior'} View)`
+    ? `Fundus Polar Diagram (${state.eye}, ${state.fundusView === 'anterior' ? 'Cornea-Centered View' : 'Macula-Centered Retinal Diagram'})`
     : `WARNING: Fundus Map location NOT confirmed (${state.eye}) — verify tumor/plaque position before clinical use`;
   drawFigureBox(
     margin, y, contentW, fundusHeroH,
