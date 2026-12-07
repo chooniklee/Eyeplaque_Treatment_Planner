@@ -1775,6 +1775,8 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .ui-tooltip.visible { opacity: 1; transform: translateY(0); }
 .ui-tooltip .tt-title { font-weight: 700; color: #0f172a; margin-bottom: 2px; }
 .ui-tooltip .tt-sub { color: #475569; font-size: 11.5px; }
+.ui-tooltip .tt-svg-wrap { margin-top: 6px; line-height: 0; }
+.ui-tooltip .tt-svg-wrap svg { display: block; width: 100%; height: auto; }
 
 /* Global Drag & Drop Overlay (GPU-fast solid dim; no full-screen backdrop-filter over WebGL!) */
 .global-drop-overlay {

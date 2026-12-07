@@ -59,10 +59,9 @@ const DEG2RAD = Math.PI / 180;
  *       a strictly convex, smoothly tapering vitreous-facing arc across both wide/shallow and
  *       classic medium/tall domes.
  *   - 'peak' (Plaque Simulator 'Peak' / rounded-apex bell cone):
- *       Rational bell profile h(r) = H * (1 - r^2) / (1 + r^2) with smooth parabolic apex (h'(0) = 0),
- *       slim tapered shoulders (h(0.5) = 0.60 vs Dome 0.81), and clean finite landing slope (h'(1) = -1)
- *       so the base rim never forms a pinched concave tail. Supports continuous Dome-Peak blending
- *       via 'dome_peak:<alpha>' (h = (1 - alpha) * h_dome + alpha * h_peak).
+ *       Single-family power-bell profile h(r) = H * (1 - r^2)^p with p = 2.8 at full Peak
+ *       (smoothly rounded yet slimmer apex with thin tapered outer margins). Continuous Dome-Peak
+ *       slider 'dome_peak:<alpha>' sweeps p = 0.72 + 2.08 * alpha (passing through p = 2.0 near 62%).
  *   - 'plateau' (Plaque Simulator 'Truncated Cone' / diffuse / placoid):
  *       Super-elliptical flat top (exponent 0.45) representing conservative worst-case peripheral
  *       shoulder thickness for diffuse or minimally tapering lesions.
@@ -77,14 +76,12 @@ export function evaluateTumorProfile(shape, t) {
   const u = Math.max(0, Math.min(1, t));
   if (typeof shape === 'string' && shape.startsWith('dome_peak:')) {
     const alpha = Math.max(0, Math.min(1, parseFloat(shape.slice(10)) || 0));
-    const hDome = Math.pow(Math.max(0, 1 - u * u), 0.72);
-    const hPeak = (1 - u * u) / (1 + u * u);
-    return { rFrac: u, hFrac: (1 - alpha) * hDome + alpha * hPeak };
+    const p = 0.72 + 2.08 * alpha; // 0.72 (Dome) -> ~2.0 (mid-bell) -> 2.80 (Peak)
+    return { rFrac: u, hFrac: Math.pow(Math.max(0, 1 - u * u), p) };
   }
   if (shape === 'peak') {
-    // Clinically realistic rounded-apex bell profile: smooth parabolic apex (h'(0)=0),
-    // slim tapered shoulders (h(0.5)=0.60), and clean finite landing slope (h'(1)=-1, no beak)
-    return { rFrac: u, hFrac: (1 - u * u) / (1 + u * u) };
+    // Rounded-apex slim bell with thin outer margins: h(u) = (1 - u^2)^2.80
+    return { rFrac: u, hFrac: Math.pow(Math.max(0, 1 - u * u), 2.8) };
   }
   if (shape === 'plateau') {
     const th = u * (Math.PI * 0.5);
@@ -238,55 +235,14 @@ export function buildLocalFrameFromNormal(n, originRadiusMm, rotationDeg = 0) {
 }
 
 /**
- * Build a singularity-free tangent frame for the elliptical Tumor using shortest-arc
- * parallel transport from the Posterior Pole (-Z, Macula):
- *   - At -Z: baseX = +X (3:00), baseY = +Y (12:00 Superior), zAxis = +Z (inward)
- *   - C-infinity smooth across the entire posterior hemisphere, Macula, ON, Equator & Ora
- *     so dragging the tumor near the Macula never causes sudden orientation jumps.
- *   - rotationDeg matches the clockwise Tumor dial (0 deg = 12:00 vertical, +deg = clockwise).
+ * Build the anatomical Circumferential (xAxis) / Meridional (yAxis) tangent frame for the
+ * elliptical Tumor so that at 0 deg rotation:
+ *   - Circ. (mm)  (xAxis) ALWAYS runs circumferentially (parallel to Limbus / Equator)
+ *   - Merid. (mm) (yAxis) ALWAYS runs meridionally (radially Ant <-> Post)
+ * at EVERY clock hour (12:00, 3:00, 6:00, 9:00, etc.), matching B-scan US & 2D Orthogonal Slices.
  */
 export function buildTumorFrameFromNormal(n, originRadiusMm, rotationDeg = 0) {
-  const nx = n.x, ny = n.y, nz = n.z;
-  const zx = -nx, zy = -ny, zz = -nz;
-  const d = 1 - nz;
-
-  let bxX, bxY, bxZ, byX, byY, byZ;
-  if (d > 1e-4) {
-    bxX = 1 - (nx * nx) / d;
-    bxY = -(nx * ny) / d;
-    bxZ = nx;
-    byX = -(nx * ny) / d;
-    byY = 1 - (ny * ny) / d;
-    byZ = ny;
-  } else {
-    // Anterior cornea apex fallback
-    bxX = -1; bxY = 0; bxZ = 0;
-    byX = 0;  byY = 1; byZ = 0;
-  }
-
-  const rad = rotationDeg * DEG2RAD;
-  const cosR = Math.cos(rad);
-  const sinR = Math.sin(rad);
-
-  // Clockwise rotation on Posterior Fundus Map: +deg tilts 12:00 (baseY) toward 3:00 (baseX)
-  const rxX = bxX * cosR - byX * sinR;
-  const rxY = bxY * cosR - byY * sinR;
-  const rxZ = bxZ * cosR - byZ * sinR;
-
-  const ryX = bxX * sinR + byX * cosR;
-  const ryY = bxY * sinR + byY * cosR;
-  const ryZ = bxZ * sinR + byZ * cosR;
-
-  return {
-    origin: { x: nx * originRadiusMm, y: ny * originRadiusMm, z: nz * originRadiusMm },
-    normal: { x: nx, y: ny, z: nz },
-    xAxis: { x: rxX, y: rxY, z: rxZ },
-    yAxis: { x: ryX, y: ryY, z: ryZ },
-    zAxis: { x: zx, y: zy, z: zz },
-    baseXAxis: { x: bxX, y: bxY, z: bxZ },
-    baseYAxis: { x: byX, y: byY, z: byZ },
-    rotationDeg
-  };
+  return buildLocalFrameFromNormal(n, originRadiusMm, rotationDeg);
 }
 
 /**

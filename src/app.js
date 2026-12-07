@@ -86,7 +86,7 @@ const state = {
   tumorRotationDeg: 0,      // Independent elliptical tumor orientation (-180..+180 deg)
   tumorPosConfirmed: false, // Stand-by until user positions tumor on Fundus Map (or Load Example)
   noTumorMode: false,       // Post-excision mode: no discrete tumor mass, Rx Depth defined directly
-  tumorShape: 'dome',       // 'dome' | 'peak' | 'plateau' | 'mushroom' (Plaque Simulator / B-scan US morphology)
+  tumorShape: 'dome_peak:0.40', // 'dome' | 'dome_peak:<0..1>' | 'peak' | 'plateau' | 'mushroom'
   tumorWidthMm: null,    // null (stand-by) | mm
   tumorLengthMm: null,   // null (stand-by) | mm
   lockPlaqueToTumor: true,
@@ -621,9 +621,7 @@ function updateReadouts(plan, subs) {
     ? 'Cornea Apex (Anterior Pole)'
     : `${formatClockHour(state.tumorClockHour)} ${tAnat} · ${state.tumorLimbusArcMm.toFixed(1)} mm from Limbus`;
   const sheathTag = state.plaqueSheathLimited
-    ? (state.lockPlaqueToTumor && !state.noTumorMode)
-      ? '<br><strong style="color:#dc2626;">⚠ ON sheath collision — uncheck "Center Plaque over Tumor" to offset plaque</strong>'
-      : '<br><strong style="color:#dc2626;">⚠ Plaque overlaps ON sheath</strong>'
+    ? ' · <strong style="color:#dc2626;">⚠ ON sheath collision</strong>'
     : '';
   const dragHint = (!state.lockPlaqueToTumor && !state.noTumorMode)
     ? '(Left-drag: Tumor · Right-drag: Plaque)'
@@ -1198,6 +1196,75 @@ function initResizers() {
 // =========================================================================
 // Frosted-Glass Floating Tooltip & Mouse-Wheel Range Sliders
 // =========================================================================
+function buildTumorDimTooltipSvg(kind) {
+  if (kind === 'height') {
+    return `<div class="tt-svg-wrap"><svg viewBox="0 0 232 106" width="232" height="106" aria-hidden="true">
+      <rect x="0" y="0" width="232" height="106" rx="6" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+      <!-- Concentric Sclera wall (center 116,178; R_ext=152, R_in=140) -->
+      <path d="M 26 55.5 A 152 152 0 0 1 206 55.5 L 200 66 A 140 140 0 0 0 32 66 Z" fill="rgba(203,213,225,0.42)"/>
+      <path d="M 26 55.5 A 152 152 0 0 1 206 55.5" fill="none" stroke="#64748b" stroke-width="1.6"/>
+      <path d="M 32 66 A 140 140 0 0 1 200 66" fill="none" stroke="#7c3aed" stroke-width="1.5" stroke-dasharray="4 3"/>
+      <!-- Tumor flush on exact R_in=140 Internal Sclera arc -->
+      <path d="M 74 44.4 A 140 140 0 0 1 158 44.4 Q 116 112 74 44.4 Z" fill="rgba(147,51,234,0.22)" stroke="#7e22ce" stroke-width="1.6" stroke-linejoin="round"/>
+      <!-- Height double-headed arrow (Internal Sclera y=38 -> Apex y=78) -->
+      <line x1="116" y1="41" x2="116" y2="75" stroke="#dc2626" stroke-width="2.1" stroke-linecap="round"/>
+      <path d="M 112.5 45.5 L 116 40.5 L 119.5 45.5" fill="none" stroke="#dc2626" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 112.5 70.5 L 116 75.5 L 119.5 70.5" fill="none" stroke="#dc2626" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="116" cy="38" r="2.6" fill="#7c3aed" stroke="#ffffff" stroke-width="1"/>
+      <circle cx="116" cy="78" r="2.8" fill="#dc2626" stroke="#ffffff" stroke-width="1"/>
+      <!-- Clean non-overlapping labels -->
+      <text x="14" y="18" font-size="8.5" font-weight="600" fill="#64748b">Ext. Sclera</text>
+      <line x1="56" y1="20" x2="66" y2="33" stroke="#94a3b8" stroke-width="0.9"/>
+      <text x="122" y="61" font-size="9.5" font-weight="800" fill="#dc2626" stroke="#ffffff" stroke-width="2.6" paint-order="stroke">Height</text>
+      <text x="116" y="96" font-size="8.5" font-weight="600" fill="#475569" text-anchor="middle">Apex</text>
+      <line x1="178" y1="53" x2="184" y2="73" stroke="#7c3aed" stroke-width="0.9"/>
+      <text x="224" y="84" font-size="8.5" font-weight="700" fill="#7c3aed" text-anchor="end">Internal Sclera</text>
+      <text x="224" y="95" font-size="8" font-weight="600" fill="#7c3aed" text-anchor="end">(0 mm)</text>
+    </svg></div>`;
+  }
+  const isCirc = kind === 'circ';
+  const cCol = isCirc ? '#ea580c' : '#94a3b8';
+  const mCol = isCirc ? '#94a3b8' : '#0284c7';
+  const cW = isCirc ? '2.3' : '1.3';
+  const mW = isCirc ? '1.3' : '2.3';
+  const cOp = isCirc ? '1' : '0.55';
+  const mOp = isCirc ? '0.55' : '1';
+  return `<div class="tt-svg-wrap"><svg viewBox="0 0 232 112" width="232" height="112" aria-hidden="true">
+    <rect x="0" y="0" width="232" height="112" rx="6" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+    <!-- Eye / Fundus schematic -->
+    <circle cx="58" cy="58" r="44" fill="#ffffff" stroke="#0284c7" stroke-width="1.4"/>
+    <circle cx="58" cy="58" r="25" fill="none" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="3 2"/>
+    <line x1="58" y1="14" x2="58" y2="102" stroke="#e2e8f0" stroke-width="1"/>
+    <line x1="14" y1="58" x2="102" y2="58" stroke="#e2e8f0" stroke-width="1"/>
+    <circle cx="58" cy="58" r="3" fill="rgba(245,158,11,0.35)" stroke="#d97706" stroke-width="1.1"/>
+    <text x="58" y="70" font-size="7.5" font-weight="600" fill="#b45309" text-anchor="middle">Macula</text>
+    <text x="58" y="109" font-size="7.5" font-weight="600" fill="#64748b" text-anchor="middle">Limbus</text>
+    <!-- Tumor at 12 o'clock -->
+    <ellipse cx="58" cy="31" rx="20" ry="11.5" fill="rgba(147,51,234,0.22)" stroke="#7e22ce" stroke-width="1.5"/>
+    <!-- Meridional (radial vertical) double-arrow -->
+    <g opacity="${mOp}">
+      <line x1="58" y1="21" x2="58" y2="41" stroke="${mCol}" stroke-width="${mW}" stroke-linecap="round"/>
+      <path d="M 55 24.5 L 58 20.5 L 61 24.5" fill="none" stroke="${mCol}" stroke-width="${mW}" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 55 37.5 L 58 41.5 L 61 37.5" fill="none" stroke="${mCol}" stroke-width="${mW}" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <!-- Circumferential (curved concentric arc parallel to limbus) double-arrow -->
+    <g opacity="${cOp}">
+      <path d="M 41.2 35.5 A 28 28 0 0 1 74.8 35.5" fill="none" stroke="${cCol}" stroke-width="${cW}" stroke-linecap="round"/>
+      <path d="M 45.6 34.9 L 40.7 35.8 L 43.0 31.3" fill="none" stroke="${cCol}" stroke-width="${cW}" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M 70.4 34.9 L 75.3 35.8 L 73.0 31.3" fill="none" stroke="${cCol}" stroke-width="${cW}" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <!-- Right-side legend -->
+    <g transform="translate(112, 24)">
+      <path d="M 0 9 Q 8 2 16 9" fill="none" stroke="${cCol}" stroke-width="${isCirc ? 2.4 : 1.5}" stroke-linecap="round"/>
+      <text x="21" y="9" font-size="9.5" font-weight="${isCirc ? 800 : 600}" fill="${isCirc ? '#c2410c' : '#64748b'}">Circ. (Transverse)</text>
+      <text x="21" y="20" font-size="8" fill="#64748b">Parallel to limbus</text>
+      <line x1="8" y1="35" x2="8" y2="51" stroke="${mCol}" stroke-width="${!isCirc ? 2.4 : 1.5}" stroke-linecap="round"/>
+      <text x="21" y="46" font-size="9.5" font-weight="${!isCirc ? 800 : 600}" fill="${!isCirc ? '#0369a1' : '#64748b'}">Merid. (Longitudinal)</text>
+      <text x="21" y="57" font-size="8" fill="#64748b">Radial (Ant ↔ Post)</text>
+    </g>
+  </svg></div>`;
+}
+
 function initTooltipsAndSliders() {
   const tip = $('uiTooltip');
   document.addEventListener('pointerover', (e) => {
@@ -1205,7 +1272,10 @@ function initTooltipsAndSliders() {
     if (!target) return;
     const t = target.getAttribute('data-tip-title');
     const s = target.getAttribute('data-tip-sub');
-    tip.innerHTML = (t ? `<div class="tt-title">${t}</div>` : '') + (s ? `<div class="tt-sub">${s}</div>` : '');
+    const svgKind = target.getAttribute('data-tip-svg');
+    tip.innerHTML = (t ? `<div class="tt-title">${t}</div>` : '')
+      + (s ? `<div class="tt-sub">${s}</div>` : '')
+      + (svgKind ? buildTumorDimTooltipSvg(svgKind) : '');
     tip.classList.add('visible');
   });
   document.addEventListener('pointermove', (e) => {
@@ -1259,8 +1329,8 @@ function applyParsedOrderForm(parsed, fileName = '') {
   // Reset previous patient's session state so dropping a new Order Form starts completely fresh
   state.noTumorMode = false;
   if ($('noTumorMode')) $('noTumorMode').checked = false;
-  state.tumorShape = 'dome';
-  setSegmentedActive('tumorShapeToggle', 'data-tshape', 'dome');
+  state.tumorShape = 'dome_peak:0.40';
+  syncTumorShapeUI();
   state.disabledSeedIds.clear();
   state.tumorRotationDeg = 0;
   state.plaqueRotationDeg = 0;
@@ -2424,8 +2494,8 @@ function init() {
     state.eye = 'OD';
     state.noTumorMode = false;
     if ($('noTumorMode')) $('noTumorMode').checked = false;
-    state.tumorShape = 'dome';
-    setSegmentedActive('tumorShapeToggle', 'data-tshape', 'dome');
+    state.tumorShape = 'dome_peak:0.40';
+    syncTumorShapeUI();
     state.plaqueSize = 16;
     state.isNotched = true;
     state.autoAimNotch = true;

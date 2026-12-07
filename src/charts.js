@@ -39,6 +39,20 @@ export class PlaqueLoaderCanvas {
     this._hitTargets = [];
     this._hoverId = null;
     this._lastParams = null;
+    this.zoom = 1.0;
+    this.panX = 0;
+    this.panY = 0;
+
+    const clampPan = (w, h) => {
+      if (this.zoom <= 1.001) {
+        this.panX = 0;
+        this.panY = 0;
+        return;
+      }
+      const maxPan = Math.min(w, h) * 0.45 * (this.zoom - 0.65);
+      this.panX = Math.max(-maxPan, Math.min(maxPan, this.panX));
+      this.panY = Math.max(-maxPan, Math.min(maxPan, this.panY));
+    };
 
     canvas.addEventListener('pointermove', (e) => {
       const id = this._findHit(e);
@@ -63,6 +77,44 @@ export class PlaqueLoaderCanvas {
         this.onToggleSeed(id);
       }
     });
+
+    // Cursor-anchored mouse-wheel zoom (enabled for COMS 16 mm – 22 mm plaques)
+    canvas.addEventListener('wheel', (e) => {
+      if (!this._lastParams || this._lastParams.forPdf || (this._lastParams.plaqueSize || 0) < 16) return;
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const oldZoom = this.zoom;
+      const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+      const newZoom = Math.max(1.0, Math.min(3.0, oldZoom * factor));
+      if (Math.abs(newZoom - oldZoom) < 1e-4) return;
+
+      if (newZoom <= 1.01) {
+        this.zoom = 1.0;
+        this.panX = 0;
+        this.panY = 0;
+      } else {
+        const baseCx = rect.width * 0.5;
+        const baseCy = rect.height * 0.485;
+        const oldCx = baseCx + this.panX;
+        const oldCy = baseCy + this.panY;
+        const ratio = newZoom / oldZoom;
+        this.zoom = newZoom;
+        this.panX = (mx - (mx - oldCx) * ratio) - baseCx;
+        this.panY = (my - (my - oldCy) * ratio) - baseCy;
+        clampPan(rect.width, rect.height);
+      }
+      this.render(this._lastParams);
+    }, { passive: false });
+
+    canvas.addEventListener('dblclick', () => {
+      if (this.zoom <= 1.01 && this.panX === 0 && this.panY === 0) return;
+      this.zoom = 1.0;
+      this.panX = 0;
+      this.panY = 0;
+      if (this._lastParams) this.render(this._lastParams);
+    });
   }
 
   _findHit(e) {
@@ -78,14 +130,24 @@ export class PlaqueLoaderCanvas {
   render(params) {
     this._lastParams = params;
     const { plaqueSize, isNotched, doseField, dataset, rotationDeg = 0 } = params;
+    const zoomEnabled = !params.forPdf && plaqueSize >= 16;
+    if (!zoomEnabled && (this.zoom !== 1.0 || this.panX !== 0 || this.panY !== 0)) {
+      this.zoom = 1.0;
+      this.panX = 0;
+      this.panY = 0;
+    }
+    const effZoom = zoomEnabled ? this.zoom : 1.0;
+    const effPanX = zoomEnabled ? this.panX : 0;
+    const effPanY = zoomEnabled ? this.panY : 0;
+
     const { ctx, w, h } = prepareCanvas(this.canvas);
     ctx.clearRect(0, 0, w, h);
     ctx.fillStyle = '#f8fafc';
     ctx.fillRect(0, 0, w, h);
 
-    const cx = w * 0.5;
-    const cy = params.forPdf ? h * 0.5 : h * 0.485;
-    const maxR = Math.min(w, h) * (params.forPdf ? 0.41 : 0.45);
+    const cx = w * 0.5 + effPanX;
+    const cy = (params.forPdf ? h * 0.5 : h * 0.485) + effPanY;
+    const maxR = Math.min(w, h) * (params.forPdf ? 0.41 : 0.45) * effZoom;
     const halfDia = plaqueSize * 0.5;
     const lipWallMm = 0.65; // Official 0.5 mm gold alloy lip + bevel outside Silastic carrier
     const outerR = halfDia + lipWallMm;
@@ -300,6 +362,32 @@ export class PlaqueLoaderCanvas {
       ctx.fillText(`Coords: ${dataset.toUpperCase()}`, 8, h - 7);
       ctx.textAlign = 'right';
       ctx.fillText(`Rot ${Math.round(rotationDeg)}° · Click seed to toggle`, w - 8, h - 7);
+
+      // Subtle gray wheel-zoom hint in top-right corner for COMS 16–22 mm plaques
+      if (zoomEnabled) {
+        ctx.save();
+        const isZoomed = effZoom > 1.01;
+        const hintTxt = isZoomed ? `Zoom ${effZoom.toFixed(1)}x · Dbl-click reset` : 'Wheel zoom';
+        ctx.font = '500 10px system-ui, sans-serif';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        if (isZoomed) {
+          const tw = ctx.measureText(hintTxt).width;
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+          ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          ctx.roundRect(w - tw - 18, 8, tw + 12, 19, 5);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#475569';
+          ctx.fillText(hintTxt, w - 12, 18);
+        } else {
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillText(hintTxt, w - 9, 18);
+        }
+        ctx.restore();
+      }
     }
   }
 }

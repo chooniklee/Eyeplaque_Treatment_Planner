@@ -25,7 +25,7 @@
         <div>
           <h1>COMS Eye Plaque Treatment Planning System</h1>
           <span class="subtitle">Local Browser-Based (No PHI Transmitted) · IsoAid IAI-125A · AAPM TG-43U1 / TG-129</span>
-          <span class="author-line">Developed by Choonik Lee, PhD DABR (Last updated 12/06/2026)</span>
+          <span class="author-line">Developed by Choonik Lee, PhD DABR (Last updated 12/07/2026)</span>
         </div>
       </div>
 
@@ -219,17 +219,24 @@
 
               <div class="sub-section-title">Tumor Dimensions</div>
               <div class="form-grid-3 form-grid-tight">
-                <div class="form-row" style="margin-bottom:0;">
-                  <label for="tumorWidth">W (mm)</label>
+                <div class="form-row" style="margin-bottom:0;"
+                     data-tip-title="Circumferential Base (Transverse)"
+                     data-tip-sub="Basal diameter perpendicular to the meridian (parallel to limbus)"
+                     data-tip-svg="circ">
+                  <label for="tumorWidth">Circ. (mm)</label>
                   <input type="text" id="tumorWidth" class="field-required-pending" inputmode="decimal" value="" placeholder="mm" />
                 </div>
-                <div class="form-row" style="margin-bottom:0;">
-                  <label for="tumorLength">L (mm)</label>
+                <div class="form-row" style="margin-bottom:0;"
+                     data-tip-title="Meridional Base (Longitudinal)"
+                     data-tip-sub="Basal diameter along the radial meridian (anterior–posterior)"
+                     data-tip-svg="merid">
+                  <label for="tumorLength">Merid. (mm)</label>
                   <input type="text" id="tumorLength" class="field-required-pending" inputmode="decimal" value="" placeholder="mm" />
                 </div>
                 <div class="form-row" style="margin-bottom:0;"
                      data-tip-title="Tumor Height (Apex Depth)"
-                     data-tip-sub="Measured from Internal Sclera (0 mm = Inner Sclera; COMS / B-scan US convention)">
+                     data-tip-sub="Measured radially inward from Internal Sclera (0 mm)"
+                     data-tip-svg="height">
                   <label for="tumorApex">Height (mm)</label>
                   <input type="text" id="tumorApex" class="field-required-pending" inputmode="decimal" value="" placeholder="mm" />
                 </div>
@@ -586,12 +593,12 @@
         <h3>2D Orthogonal Dose Cross-Sections</h3>
         <div class="mini-head-actions">
           <div class="slice-shape-inline" id="tumorShapeRow"
-               data-tip-title="Tumor Shape (B-scan US / OCT)"
-               data-tip-sub="Drag slider to smoothly morph between Dome and Peak, or pick Plateau / Mushroom (synced across 2D, 3D &amp; DVH)">
+               data-tip-title="Tumor Shape"
+               data-tip-sub="Drag slider to smoothly morph between Dome and Peak, or pick Plateau / Mushroom">
             <span class="slice-shape-lbl">Shape</span>
             <div class="dome-peak-slider-wrap active" id="domePeakSliderWrap">
-              <button type="button" class="dp-end-btn active" id="btnShapeDome" data-tshape="dome">Dome</button>
-              <input type="range" id="tumorShapeSlider" min="0" max="100" step="1" value="0" aria-label="Dome to Peak blend" />
+              <button type="button" class="dp-end-btn" id="btnShapeDome" data-tshape="dome">Dome</button>
+              <input type="range" id="tumorShapeSlider" min="0" max="100" step="1" value="40" aria-label="Dome to Peak blend" />
               <button type="button" class="dp-end-btn" id="btnShapePeak" data-tshape="peak">Peak</button>
             </div>
             <div class="segmented segmented-compact" id="tumorShapeToggle">

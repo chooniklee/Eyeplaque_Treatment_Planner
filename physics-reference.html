@@ -404,13 +404,13 @@
             </tr>
             <tr>
               <td class="left"><strong>Peak</strong></td>
-              <td class="left"><code>r = t</code>, <code>h = (1 - t²) / (1 + t²)</code></td>
-              <td class="left">Clinically realistic rounded-apex bell profile with slim tapered shoulders and clean finite landing slope (<code>h'(1) = -1</code>, zero pinched tail)</td>
+              <td class="left"><code>r = t</code>, <code>h = (1 - t²)²·⁸⁰</code></td>
+              <td class="left">Slimmer rounded-apex bell profile (zero sharp kink, <code>h'(0) = 0</code>) with thin tapered peripheral margins</td>
             </tr>
             <tr>
               <td class="left"><strong>Dome ↔ Peak Blend</strong></td>
-              <td class="left"><code>r = t</code>, <code>h = (1 - α)·h<sub>dome</sub>(t) + α·h<sub>peak</sub>(t)</code></td>
-              <td class="left">Continuous slider morphing (<code>α ∈ [0, 1]</code>) between broad convex Dome (<code>α = 0</code>) and slim-shoulder Peak (<code>α = 1</code>)</td>
+              <td class="left"><code>r = t</code>, <code>h = (1 - t²)^p</code>, <code>p = 0.72 + 2.08·α</code></td>
+              <td class="left">Continuous single-family slider morphing (<code>α ∈ [0, 1]</code>) from broad Dome (<code>p = 0.72</code>) through quartic bell (<code>p = 2.0</code> at <code>α ≈ 0.62</code>) to slim Peak (<code>p = 2.80</code>)</td>
             </tr>
             <tr>
               <td class="left"><strong>Plateau</strong></td>
