@@ -32,7 +32,7 @@ html, body {
   overflow-x: clip;
 }
 
-/* Topbar centered to 950px (scrolls normally so pinned clinical cards maximize vertical viewport) */
+/* Topbar centered to 1200px (scrolls normally so pinned clinical cards maximize vertical viewport) */
 .topbar {
   position: relative;
   z-index: 50;
@@ -42,7 +42,7 @@ html, body {
 }
 
 .topbar-inner {
-  max-width: 950px;
+  max-width: 1200px;
   margin: 0 auto;
   min-height: 54px;
   padding: 6px 14px;
@@ -164,9 +164,9 @@ html, body {
 .btn-primary { background: var(--accent); border-color: var(--accent-strong); color: #ffffff; }
 .btn-primary:hover { background: var(--accent-strong); }
 
-/* Centered 950px Single-Column Clinical Sheet */
+/* Centered 1200px Single-Column Clinical Sheet */
 .page-sheet {
-  max-width: 950px;
+  max-width: 1200px;
   margin: 0 auto;
   padding: 12px 14px 36px;
   display: flex;
@@ -328,8 +328,76 @@ html, body {
 .form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .form-grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
 .schedule-row-3 { display: grid; grid-template-columns: 274px 274px 104px; gap: 14px; align-items: end; justify-content: start; }
-.two-col-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.two-col-viz { display: grid; grid-template-columns: 1.45fr 1fr; gap: 10px; }
+.two-col-controls { display: grid; grid-template-columns: 4.5fr 5.5fr; gap: 12px; align-items: stretch; }
+.two-col-viz { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: stretch; }
+.rx-checks-inline { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.fundus-top-card { display: flex; flex-direction: column; flex: 1 1 auto; }
+.fundus-top-card .fundus-stage { flex: 1 1 390px; min-height: 390px; height: auto; }
+.plaque-inline-block { display: flex; flex-direction: column; flex: 1 1 auto; }
+.plaque-face-canvas { height: 315px !important; }
+.slice-shape-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: 4px;
+}
+.slice-shape-lbl {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.dome-peak-slider-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  background: #f1f5f9;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  transition: border-color 0.15s ease, background 0.15s ease, opacity 0.15s ease;
+}
+.dome-peak-slider-wrap.active {
+  background: #f0f9ff;
+  border-color: #7dd3fc;
+}
+.dome-peak-slider-wrap input[type="range"] {
+  width: 68px;
+  height: 4px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.dp-end-btn {
+  background: transparent;
+  border: none;
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  cursor: pointer;
+  line-height: 1.3;
+}
+.dp-end-btn:hover { color: var(--text); }
+.dome-peak-slider-wrap.active .dp-end-btn.active {
+  background: var(--accent);
+  color: #ffffff;
+}
+.segmented-compact button {
+  padding: 2px 7px !important;
+  font-size: 11px !important;
+  line-height: 1.35 !important;
+}
+.physics-sub-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 10px;
+  align-items: center;
+}
+.two-col-controls .face-lat-svg { width: 96px; height: 96px; }
+@media (max-width: 960px) {
+  .physics-sub-grid { grid-template-columns: 1fr; }
+}
 .two-col-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .sk-calc-grid { display: grid; grid-template-columns: 1.22fr 0.44fr 1.04fr 1.04fr; gap: 12px; align-items: start; }
 .sk-calc-grid .form-row label { line-height: 1.3; white-space: nowrap; }

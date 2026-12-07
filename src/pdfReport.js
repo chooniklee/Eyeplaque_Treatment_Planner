@@ -195,7 +195,9 @@ export async function generateComsPdfReport({
   y += 13.2;
 
   const shapeLabelMap = { dome: 'Dome', peak: 'Peak', plateau: 'Plateau', mushroom: 'Mushroom' };
-  const shapeLabel = shapeLabelMap[state.tumorShape] || 'Dome';
+  const shapeLabel = (typeof state.tumorShape === 'string' && state.tumorShape.startsWith('dome_peak:'))
+    ? `Dome-Peak ${Math.round((parseFloat(state.tumorShape.slice(10)) || 0) * 100)}%`
+    : (shapeLabelMap[state.tumorShape] || 'Dome');
   const tumorBaseText = state.noTumorMode
     ? 'N/A'
     : `${state.tumorWidthMm.toFixed(1)} x ${state.tumorLengthMm.toFixed(1)} mm`;

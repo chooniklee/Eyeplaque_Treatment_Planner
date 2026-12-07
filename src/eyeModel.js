@@ -59,9 +59,10 @@ const DEG2RAD = Math.PI / 180;
  *       a strictly convex, smoothly tapering vitreous-facing arc across both wide/shallow and
  *       classic medium/tall domes.
  *   - 'peak' (Plaque Simulator 'Peak' / rounded-apex bell cone):
- *       Smooth raised-cosine profile h(r) = H * cos(pi/2 * r)^1.35 with zero apex kink (dh/dr = 0
- *       at r = 0), representing clinically realistic peaked lesions with narrower shoulders than a
- *       standard dome without an artificial needle spike.
+ *       Rational bell profile h(r) = H * (1 - r^2) / (1 + r^2) with smooth parabolic apex (h'(0) = 0),
+ *       slim tapered shoulders (h(0.5) = 0.60 vs Dome 0.81), and clean finite landing slope (h'(1) = -1)
+ *       so the base rim never forms a pinched concave tail. Supports continuous Dome-Peak blending
+ *       via 'dome_peak:<alpha>' (h = (1 - alpha) * h_dome + alpha * h_peak).
  *   - 'plateau' (Plaque Simulator 'Truncated Cone' / diffuse / placoid):
  *       Super-elliptical flat top (exponent 0.45) representing conservative worst-case peripheral
  *       shoulder thickness for diffuse or minimally tapering lesions.
@@ -74,9 +75,16 @@ const DEG2RAD = Math.PI / 180;
  */
 export function evaluateTumorProfile(shape, t) {
   const u = Math.max(0, Math.min(1, t));
+  if (typeof shape === 'string' && shape.startsWith('dome_peak:')) {
+    const alpha = Math.max(0, Math.min(1, parseFloat(shape.slice(10)) || 0));
+    const hDome = Math.pow(Math.max(0, 1 - u * u), 0.72);
+    const hPeak = (1 - u * u) / (1 + u * u);
+    return { rFrac: u, hFrac: (1 - alpha) * hDome + alpha * hPeak };
+  }
   if (shape === 'peak') {
-    // Smooth rounded-apex bell/peak profile (avoids artificial needle kink at apex)
-    return { rFrac: u, hFrac: Math.pow(Math.cos(u * Math.PI * 0.5), 1.35) };
+    // Clinically realistic rounded-apex bell profile: smooth parabolic apex (h'(0)=0),
+    // slim tapered shoulders (h(0.5)=0.60), and clean finite landing slope (h'(1)=-1, no beak)
+    return { rFrac: u, hFrac: (1 - u * u) / (1 + u * u) };
   }
   if (shape === 'plateau') {
     const th = u * (Math.PI * 0.5);

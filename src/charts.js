@@ -84,8 +84,8 @@ export class PlaqueLoaderCanvas {
     ctx.fillRect(0, 0, w, h);
 
     const cx = w * 0.5;
-    const cy = params.forPdf ? h * 0.5 : h * 0.535;
-    const maxR = Math.min(w, h) * (params.forPdf ? 0.41 : 0.385);
+    const cy = params.forPdf ? h * 0.5 : h * 0.485;
+    const maxR = Math.min(w, h) * (params.forPdf ? 0.41 : 0.45);
     const halfDia = plaqueSize * 0.5;
     const lipWallMm = 0.65; // Official 0.5 mm gold alloy lip + bevel outside Silastic carrier
     const outerR = halfDia + lipWallMm;
@@ -270,25 +270,27 @@ export class PlaqueLoaderCanvas {
       ctx.fillText(String(s.displayId), px, py + 0.5);
     }
 
-    // Prominent plaque identity badge (top-center) + subtle footer caption (omitted in clean PDF export)
+    // Compact plaque identity badge (top-left corner) + subtle footer caption (omitted in clean PDF export)
     if (!params.forPdf) {
       ctx.save();
       ctx.textBaseline = 'middle';
-      ctx.textAlign = 'center';
-      ctx.font = '700 14.5px Inter, system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.font = '700 11.5px Inter, system-ui, sans-serif';
       const titleTxt = `COMS ${plaqueSize} mm ${notchAllowed ? 'Notched' : 'Round'}`;
       const tw = ctx.measureText(titleTxt).width;
-      const boxW = tw + 20;
-      const boxX = cx - boxW * 0.5;
+      const boxW = tw + 14;
+      const boxH = 21;
+      const boxX = 8;
+      const boxY = 8;
       ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.50)';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.roundRect(boxX, 8, boxW, 28, 7);
+      ctx.roundRect(boxX, boxY, boxW, boxH, 6);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#0f172a';
-      ctx.fillText(titleTxt, cx, 22.5);
+      ctx.fillText(titleTxt, boxX + 7, boxY + boxH * 0.5 + 0.5);
       ctx.restore();
 
       ctx.textBaseline = 'alphabetic';
@@ -1336,6 +1338,7 @@ export class MeridionalSliceCanvas {
       ctx.fill();
       ctx.strokeStyle = '#7e22ce';
       ctx.lineWidth = 2.0;
+      ctx.lineJoin = 'round';
       ctx.stroke();
       ctx.restore();
     }

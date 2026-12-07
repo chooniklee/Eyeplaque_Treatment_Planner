@@ -348,16 +348,44 @@ function renderStandbyState() {
 // =========================================================================
 // Core Recompute & Render Pipeline
 // =========================================================================
+function syncTumorShapeUI() {
+  const s = state.tumorShape || 'dome';
+  const isDomePeak = s === 'dome' || s === 'peak' || s.startsWith('dome_peak:');
+  let pct = 0;
+  if (s === 'peak') pct = 100;
+  else if (s.startsWith('dome_peak:')) pct = Math.round((parseFloat(s.slice(10)) || 0) * 100);
+
+  const wrap = $('domePeakSliderWrap');
+  const slider = $('tumorShapeSlider');
+  const bDome = $('btnShapeDome');
+  const bPeak = $('btnShapePeak');
+  if (wrap) wrap.classList.toggle('active', isDomePeak);
+  if (slider) {
+    if (isDomePeak) slider.value = String(pct);
+    slider.disabled = state.noTumorMode;
+  }
+  if (bDome) {
+    bDome.classList.toggle('active', isDomePeak && pct === 0);
+    bDome.disabled = state.noTumorMode;
+  }
+  if (bPeak) {
+    bPeak.classList.toggle('active', isDomePeak && pct === 100);
+    bPeak.disabled = state.noTumorMode;
+  }
+  if ($('tumorShapeToggle')) {
+    setSegmentedActive('tumorShapeToggle', 'data-tshape', isDomePeak ? '' : s);
+    $('tumorShapeToggle').querySelectorAll('button').forEach((b) => { b.disabled = state.noTumorMode; });
+  }
+  if ($('tumorShapeRow')) $('tumorShapeRow').style.opacity = state.noTumorMode ? '0.45' : '';
+}
+
 function recomputeAll(skip3DGrid = false) {
   // Sync Post-Excision (No Discrete Tumor) input locks
   $('tumorWidth').disabled = state.noTumorMode;
   $('tumorLength').disabled = state.noTumorMode;
   $('tumorApex').disabled = state.noTumorMode;
   $('rxToApex').disabled = state.noTumorMode;
-  if ($('tumorShapeToggle')) {
-    $('tumorShapeToggle').querySelectorAll('button').forEach((b) => { b.disabled = state.noTumorMode; });
-    if ($('tumorShapeRow')) $('tumorShapeRow').style.opacity = state.noTumorMode ? '0.45' : '';
-  }
+  syncTumorShapeUI();
   if ($('lockPlaqueWrap')) {
     $('lockPlaqueWrap').style.opacity = state.noTumorMode ? '0.45' : '';
     $('lockPlaqueToTumor').disabled = state.noTumorMode;
@@ -835,7 +863,7 @@ function render2DCanvases() {
       const v100Str = tumorRes ? ` (Schematic V100 = ${tumorRes.v100Pct.toFixed(1)}%)` : '';
       tumorWarnEl.innerHTML =
         `<strong>⚠ Schematic Tumor Shape Caution${v100Str}:</strong> ` +
-        `The drawn tumor dome is a simplified geometric depiction. For wide-base / low-apex tumors, ` +
+        `The drawn tumor contour is a simplified geometric depiction. For wide-base / low-apex tumors, ` +
         `peripheral 100% Rx coverage depends on actual tumor shape — verify lesion shape &amp; margins on <strong>B-scan US / OCT</strong>.`;
       tumorWarnEl.classList.remove('hidden');
     } else {
@@ -1733,12 +1761,37 @@ function init() {
     recomputeAll(true);
   });
 
+  if ($('btnShapeDome')) {
+    $('btnShapeDome').addEventListener('click', () => {
+      if (state.noTumorMode) return;
+      state.tumorShape = 'dome';
+      syncTumorShapeUI();
+      recomputeAll(true);
+    });
+  }
+  if ($('btnShapePeak')) {
+    $('btnShapePeak').addEventListener('click', () => {
+      if (state.noTumorMode) return;
+      state.tumorShape = 'peak';
+      syncTumorShapeUI();
+      recomputeAll(true);
+    });
+  }
+  if ($('tumorShapeSlider')) {
+    $('tumorShapeSlider').addEventListener('input', (e) => {
+      if (state.noTumorMode) return;
+      const pct = Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0));
+      state.tumorShape = pct === 0 ? 'dome' : pct === 100 ? 'peak' : `dome_peak:${(pct / 100).toFixed(2)}`;
+      syncTumorShapeUI();
+      recomputeAll(true);
+    });
+  }
   if ($('tumorShapeToggle')) {
     $('tumorShapeToggle').addEventListener('click', (e) => {
       const btn = e.target.closest('button');
       if (!btn || btn.disabled) return;
       state.tumorShape = btn.dataset.tshape;
-      setSegmentedActive('tumorShapeToggle', 'data-tshape', state.tumorShape);
+      syncTumorShapeUI();
       recomputeAll(true);
     });
   }

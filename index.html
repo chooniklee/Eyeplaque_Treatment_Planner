@@ -25,7 +25,7 @@
         <div>
           <h1>COMS Eye Plaque Treatment Planning System</h1>
           <span class="subtitle">Local Browser-Based (No PHI Transmitted) · IsoAid IAI-125A · AAPM TG-43U1 / TG-129</span>
-          <span class="author-line">Developed by Choonik Lee, PhD DABR (Last updated 12/02/2026)</span>
+          <span class="author-line">Developed by Choonik Lee, PhD DABR (Last updated 12/06/2026)</span>
         </div>
       </div>
 
@@ -227,7 +227,9 @@
                   <label for="tumorLength">L (mm)</label>
                   <input type="text" id="tumorLength" class="field-required-pending" inputmode="decimal" value="" placeholder="mm" />
                 </div>
-                <div class="form-row" style="margin-bottom:0;">
+                <div class="form-row" style="margin-bottom:0;"
+                     data-tip-title="Tumor Height (Apex Depth)"
+                     data-tip-sub="Measured from Internal Sclera (0 mm = Inner Sclera; COMS / B-scan US convention)">
                   <label for="tumorApex">Height (mm)</label>
                   <input type="text" id="tumorApex" class="field-required-pending" inputmode="decimal" value="" placeholder="mm" />
                 </div>
@@ -327,13 +329,33 @@
           </div>
 
           <div class="validation-msg hidden" id="tumorSizeError"></div>
-          <div class="form-row" id="tumorShapeRow" style="margin:8px 0 0;">
-            <label>Tumor Shape <span class="hint">(B-scan US / OCT morphology)</span></label>
-            <div class="segmented segmented-full" id="tumorShapeToggle">
-              <button data-tshape="dome" class="active">Dome</button>
-              <button data-tshape="peak">Peak</button>
-              <button data-tshape="plateau">Plateau</button>
-              <button data-tshape="mushroom">Mushroom</button>
+
+          <div class="subcol-divider"></div>
+          <div class="sub-section-title">Prescription (Depth &amp; Dose)</div>
+          <div class="form-grid-2">
+            <div class="form-row" style="margin-bottom:6px;">
+              <label for="rxDepth">Rx Depth <span class="hint" id="rxDepthBasisLabel">(Apex of Tumor)</span></label>
+              <div class="input-unit">
+                <input type="number" id="rxDepth" value="" placeholder="—" min="0.5" max="15.0" step="0.1" disabled />
+                <span>mm</span>
+              </div>
+            </div>
+            <div class="form-row" style="margin-bottom:6px;">
+              <label for="rxDose">Rx Dose <span class="hint">(e.g. 85 Gy)</span></label>
+              <div class="input-unit">
+                <input type="number" id="rxDose" class="field-required-pending" value="" placeholder="85.0" min="10" max="200" step="0.5" />
+                <span>Gy</span>
+              </div>
+            </div>
+          </div>
+          <div class="rx-checks-inline">
+            <div class="checkbox-row" style="margin:2px 0;">
+              <input type="checkbox" id="rxToApex" checked />
+              <label for="rxToApex">Apex of Tumor</label>
+            </div>
+            <div class="checkbox-row" style="margin:2px 0;">
+              <input type="checkbox" id="comsMin5mm" />
+              <label for="comsMin5mm">COMS Nominal 5 mm depth</label>
             </div>
           </div>
 
@@ -366,62 +388,161 @@
               </div>
             </div>
           </div>
+
+          <div class="subcol-divider"></div>
+          <div id="cardPlaqueFace" class="plaque-inline-block">
+            <div class="mini-head" style="margin-bottom:6px;">
+              <h3>Plaque Seed Distribution <span class="hint" id="seedCountLabel">Active Seeds: 13/13</span></h3>
+              <div class="mini-head-actions">
+                <button type="button" class="chip chip-xs" id="btnLoadAllSeeds">Load All</button>
+              </div>
+            </div>
+            <canvas id="plaqueLoaderCanvas" class="viz-canvas-lg plaque-face-canvas"></canvas>
+          </div>
         </div>
 
-        <!-- Right Sub-Column: Separate Prescription & Calculation Physics Model Cards -->
+        <!-- Right Sub-Column (60%): Interactive Retinal / Fundus Map + Physics Calculation Model -->
         <div class="subcol-stack">
-          <div class="subcol-box">
-            <div class="sub-section-title">Prescription (Depth &amp; Dose)</div>
-            <div class="form-grid-2">
-              <div class="form-row" style="margin-bottom:6px;">
-                <label for="rxDepth">Rx Depth <span class="hint" id="rxDepthBasisLabel">(Apex of Tumor)</span></label>
-                <div class="input-unit">
-                  <input type="number" id="rxDepth" value="" placeholder="—" min="0.5" max="15.0" step="0.1" disabled />
-                  <span>mm</span>
+          <div class="viz-box fundus-top-card" id="cardFundus">
+            <div class="mini-head">
+              <h3>Retinal / Fundus Map <span class="hint">(Drag tumor · Wheel zoom)</span></h3>
+              <div class="mini-head-actions">
+                <button type="button" class="chip active" id="toggleFundusIsoBtn"
+                        data-tip-title="Retinal Isodose Contours"
+                        data-tip-sub="Toggle retinal dose wash and 100% / 50% / 25% Rx contours">Isodose</button>
+                <div class="segmented" id="fundusViewToggle">
+                  <button data-fview="posterior" class="active">Post</button>
+                  <button data-fview="anterior">Ant</button>
+                </div>
+                <span class="eye-pill" id="fundusEyePill">OD</span>
+              </div>
+            </div>
+
+            <div class="fundus-stage">
+              <canvas id="fundusCanvas" class="viz-canvas-lg"></canvas>
+              <div class="fundus-standby-pill hidden" id="fundusStandbyPill">
+                ⚠ Confirm tumor location — drag tumor on Fundus Map
+              </div>
+
+              <!-- Minimalistic Square Clock-Hand Tumor Rotation Dial (Top-Left Corner) -->
+              <div class="fundus-tumor-rot-overlay">
+                <div class="rot-dial-head">
+                  <span class="rot-dial-label">Tumor</span>
+                  <span class="rot-dial-val rot-val-tumor" id="tumorRotationVal">0°</span>
+                </div>
+                <div class="rot-dial-box rot-dial-tumor" id="tumorRotDial" role="slider" tabindex="0"
+                     aria-label="Tumor Rotation" aria-valuemin="-180" aria-valuemax="180" aria-valuenow="0"
+                     data-tip-title="Tumor Orientation Dial"
+                     data-tip-sub="Drag to rotate elliptical tumor · Wheel ±5° · Double-click to reset 0°">
+                  <svg viewBox="0 0 76 76" width="60" height="60" class="rot-dial-svg">
+                    <circle cx="38" cy="38" r="30" fill="#faf5ff" stroke="#d8b4fe" stroke-width="1.3" />
+                    <g stroke="#a855f7" stroke-linecap="round" opacity="0.6">
+                      <line x1="38" y1="9" x2="38" y2="14.5" stroke="#9333ea" stroke-width="2" opacity="1" />
+                      <line x1="67" y1="38" x2="62.5" y2="38" stroke-width="1.5" />
+                      <line x1="38" y1="67" x2="38" y2="62.5" stroke-width="1.5" />
+                      <line x1="9" y1="38" x2="13.5" y2="38" stroke-width="1.5" />
+                      <line x1="52.5" y1="12.9" x2="50.5" y2="16.3" stroke-width="1.1" />
+                      <line x1="63.1" y1="23.5" x2="59.7" y2="25.5" stroke-width="1.1" />
+                      <line x1="63.1" y1="52.5" x2="59.7" y2="50.5" stroke-width="1.1" />
+                      <line x1="52.5" y1="63.1" x2="50.5" y2="59.7" stroke-width="1.1" />
+                      <line x1="23.5" y1="63.1" x2="25.5" y2="59.7" stroke-width="1.1" />
+                      <line x1="12.9" y1="52.5" x2="16.3" y2="50.5" stroke-width="1.1" />
+                      <line x1="12.9" y1="23.5" x2="16.3" y2="25.5" stroke-width="1.1" />
+                      <line x1="23.5" y1="12.9" x2="25.5" y2="16.3" stroke-width="1.1" />
+                    </g>
+                    <g id="tumorRotHand" transform="rotate(0 38 38)">
+                      <line x1="38" y1="38" x2="38" y2="14" stroke="#9333ea" stroke-width="2.4" stroke-linecap="round" />
+                      <circle cx="38" cy="14" r="3.6" fill="#9333ea" stroke="#ffffff" stroke-width="1.3" />
+                    </g>
+                    <circle cx="38" cy="38" r="3.2" fill="#0f172a" />
+                  </svg>
                 </div>
               </div>
-              <div class="form-row" style="margin-bottom:6px;">
-                <label for="rxDose">Rx Dose <span class="hint">(e.g. 85 Gy)</span></label>
-                <div class="input-unit">
-                  <input type="number" id="rxDose" class="field-required-pending" value="" placeholder="85.0" min="10" max="200" step="0.5" />
-                  <span>Gy</span>
+
+              <!-- Minimalistic Square Clock-Hand Plaque Rotation Dial (Bottom-Left Corner) -->
+              <div class="fundus-rot-overlay">
+                <div class="rot-dial-head">
+                  <span class="rot-dial-label">Plaque</span>
+                  <span class="rot-dial-val" id="plaqueRotationVal">0°</span>
+                </div>
+                <div class="rot-dial-box" id="plaqueRotDial" role="slider" tabindex="0"
+                     aria-label="Plaque Rotation" aria-valuemin="-180" aria-valuemax="180" aria-valuenow="0"
+                     data-tip-title="Plaque Rotation Dial"
+                     data-tip-sub="Drag clock hand · Wheel ±5° · Double-click to reset 0°">
+                  <svg viewBox="0 0 76 76" width="60" height="60" class="rot-dial-svg">
+                    <circle cx="38" cy="38" r="30" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.3" />
+                    <g stroke="#94a3b8" stroke-linecap="round">
+                      <line x1="38" y1="9" x2="38" y2="14.5" stroke="#0284c7" stroke-width="2" />
+                      <line x1="67" y1="38" x2="62.5" y2="38" stroke="#64748b" stroke-width="1.5" />
+                      <line x1="38" y1="67" x2="38" y2="62.5" stroke="#64748b" stroke-width="1.5" />
+                      <line x1="9" y1="38" x2="13.5" y2="38" stroke="#64748b" stroke-width="1.5" />
+                      <line x1="52.5" y1="12.9" x2="50.5" y2="16.3" stroke-width="1.1" />
+                      <line x1="63.1" y1="23.5" x2="59.7" y2="25.5" stroke-width="1.1" />
+                      <line x1="63.1" y1="52.5" x2="59.7" y2="50.5" stroke-width="1.1" />
+                      <line x1="52.5" y1="63.1" x2="50.5" y2="59.7" stroke-width="1.1" />
+                      <line x1="23.5" y1="63.1" x2="25.5" y2="59.7" stroke-width="1.1" />
+                      <line x1="12.9" y1="52.5" x2="16.3" y2="50.5" stroke-width="1.1" />
+                      <line x1="12.9" y1="23.5" x2="16.3" y2="25.5" stroke-width="1.1" />
+                      <line x1="23.5" y1="12.9" x2="25.5" y2="16.3" stroke-width="1.1" />
+                    </g>
+                    <g id="plaqueRotHand" transform="rotate(0 38 38)">
+                      <line x1="38" y1="38" x2="38" y2="14" stroke="#0284c7" stroke-width="2.4" stroke-linecap="round" />
+                      <circle cx="38" cy="14" r="3.6" fill="#0284c7" stroke="#ffffff" stroke-width="1.3" />
+                    </g>
+                    <circle cx="38" cy="38" r="3.2" fill="#0f172a" />
+                  </svg>
                 </div>
               </div>
             </div>
-            <div class="checkbox-row" style="margin:4px 0;">
-              <input type="checkbox" id="rxToApex" checked />
-              <label for="rxToApex">Apex of Tumor</label>
+            <div class="pos-readout fundus-pos-readout" id="tumorPosReadout">
+              Position: <span class="hint">Pending</span><br><span class="hint">Select OD / OS to activate anatomical position</span>
             </div>
-            <div class="checkbox-row" style="margin:4px 0 0;">
-              <input type="checkbox" id="comsMin5mm" />
-              <label for="comsMin5mm">COMS Nominal 5 mm depth</label>
+            <div class="viz-footer-bar">
+              <label class="checkbox-inline" id="lockPlaqueWrap">
+                <input type="checkbox" id="lockPlaqueToTumor" checked />
+                <span>Center Plaque over Tumor</span>
+              </label>
+              <div style="display:flex; gap:4px; align-items:center;">
+                <button type="button" class="chip chip-xs" id="btnCenterCornea"
+                        data-tip-title="Center Plaque on Cornea"
+                        data-tip-sub="Places plaque centered over the Cornea apex (+Z anterior pole) and switches Fundus to Ant view">
+                  Center on Cornea
+                </button>
+                <button type="button" class="chip chip-xs" id="btnAimNotch"
+                        data-tip-title="Aim Notch Toward ON"
+                        data-tip-sub="Auto-rotates plaque so the +X notch faces the Optic Nerve (ON)">
+                  Aim Notch → ON
+                </button>
+              </div>
             </div>
           </div>
 
-          <div class="subcol-box" style="flex:1;">
+          <div class="subcol-box physics-model-subcard">
             <div class="sub-section-title">Physics Calculation Model</div>
-            <div class="form-row" style="margin-bottom:0;">
-              <label>Seed Coordinates</label>
-              <div class="segmented segmented-full" id="datasetToggle">
-                <button data-dataset="ps" class="active">PS (Plaque Simulator)</button>
-                <button data-dataset="tg129">AAPM TG-129</button>
+            <div class="physics-sub-grid">
+              <div class="form-row" style="margin-bottom:0;">
+                <label>Seed Coordinates</label>
+                <div class="segmented segmented-full" id="datasetToggle">
+                  <button data-dataset="ps" class="active">PS (Plaque Simulator)</button>
+                  <button data-dataset="tg129">AAPM TG-129</button>
+                </div>
+              </div>
+              <div class="source-spec-box" style="margin-top:0;">
+                <div class="source-spec-head">Formalism: <strong>AAPM TG-43U1 2D Line-Source</strong></div>
+                <div class="source-spec-head">Source: <strong>IsoAid Advantage IAI-125A</strong> (I-125)</div>
+                <div class="source-spec-grid">
+                  <div><span>T½</span><strong>59.43 d</strong></div>
+                  <div><span>Λ</span><strong>0.981 cGy/hr/U</strong></div>
+                  <div><span>Active L</span><strong>3.0 mm</strong></div>
+                </div>
               </div>
             </div>
-            <div class="compare-note" id="hetCompareNote" style="margin-top:9px;"></div>
-            <div class="source-spec-box">
-              <div class="source-spec-head">Formalism: <strong>AAPM TG-43U1 2D Line-Source</strong></div>
-              <div class="source-spec-head">Source: <strong>IsoAid Advantage IAI-125A</strong> (I-125)</div>
-              <div class="source-spec-grid">
-                <div><span>T½</span><strong>59.43 d</strong></div>
-                <div><span>Λ</span><strong>0.981 cGy/hr/U</strong></div>
-                <div><span>Active L</span><strong>3.0 mm</strong></div>
-              </div>
-            </div>
+            <div class="compare-note" id="hetCompareNote" style="margin-top:8px;"></div>
           </div>
         </div>
       </div>
 
-      <!-- Seed Air-Kerma Strength Calculation (IsoAid IAI-125A) — Right Above Fundus & Plaque -->
+      <!-- Seed Air-Kerma Strength Calculation (IsoAid IAI-125A) -->
       <div class="sk-inline-band">
         <div class="sub-section-title">Seed Air-Kerma Strength Calculation (IsoAid IAI-125A)</div>
         <div class="sk-calc-grid">
@@ -457,136 +578,74 @@
           </div>
         </div>
       </div>
+    </section>
 
-      <!-- Side-by-Side Interactive Fundus Map & COMS Plaque Seed Loader -->
-      <div class="two-col-viz" style="margin-top:10px;">
-        <div class="viz-box" id="cardFundus">
-          <div class="mini-head">
-            <h3>Retinal / Fundus Map <span class="hint">(Drag tumor · Wheel zoom)</span></h3>
-            <div class="mini-head-actions">
-              <button type="button" class="chip active" id="toggleFundusIsoBtn"
-                      data-tip-title="Retinal Isodose Contours"
-                      data-tip-sub="Toggle retinal dose wash and 100% / 50% / 25% Rx contours">Isodose</button>
-              <div class="segmented" id="fundusViewToggle">
-                <button data-fview="posterior" class="active">Post</button>
-                <button data-fview="anterior">Ant</button>
-              </div>
-              <span class="eye-pill" id="fundusEyePill">OD</span>
+    <!-- Unified Orthogonal 2D Dose Cross-Sections (Shared Controls & Center Legend) -->
+    <section class="slices-unified-card" id="centerPanel" data-layout="three">
+      <div class="slices-unified-head">
+        <h3>2D Orthogonal Dose Cross-Sections</h3>
+        <div class="mini-head-actions">
+          <div class="slice-shape-inline" id="tumorShapeRow"
+               data-tip-title="Tumor Shape (B-scan US / OCT)"
+               data-tip-sub="Drag slider to smoothly morph between Dome and Peak, or pick Plateau / Mushroom (synced across 2D, 3D &amp; DVH)">
+            <span class="slice-shape-lbl">Shape</span>
+            <div class="dome-peak-slider-wrap active" id="domePeakSliderWrap">
+              <button type="button" class="dp-end-btn active" id="btnShapeDome" data-tshape="dome">Dome</button>
+              <input type="range" id="tumorShapeSlider" min="0" max="100" step="1" value="0" aria-label="Dome to Peak blend" />
+              <button type="button" class="dp-end-btn" id="btnShapePeak" data-tshape="peak">Peak</button>
+            </div>
+            <div class="segmented segmented-compact" id="tumorShapeToggle">
+              <button data-tshape="plateau">Plateau</button>
+              <button data-tshape="mushroom">Mushroom</button>
             </div>
           </div>
-
-          <div class="fundus-stage">
-            <canvas id="fundusCanvas" class="viz-canvas-lg"></canvas>
-            <div class="fundus-standby-pill hidden" id="fundusStandbyPill">
-              ⚠ Confirm tumor location — drag tumor on Fundus Map
-            </div>
-
-            <!-- Minimalistic Square Clock-Hand Tumor Rotation Dial (Top-Left Corner) -->
-            <div class="fundus-tumor-rot-overlay">
-              <div class="rot-dial-head">
-                <span class="rot-dial-label">Tumor</span>
-                <span class="rot-dial-val rot-val-tumor" id="tumorRotationVal">0°</span>
-              </div>
-              <div class="rot-dial-box rot-dial-tumor" id="tumorRotDial" role="slider" tabindex="0"
-                   aria-label="Tumor Rotation" aria-valuemin="-180" aria-valuemax="180" aria-valuenow="0"
-                   data-tip-title="Tumor Orientation Dial"
-                   data-tip-sub="Drag to rotate elliptical tumor · Wheel ±5° · Double-click to reset 0°">
-                <svg viewBox="0 0 76 76" width="60" height="60" class="rot-dial-svg">
-                  <circle cx="38" cy="38" r="30" fill="#faf5ff" stroke="#d8b4fe" stroke-width="1.3" />
-                  <g stroke="#a855f7" stroke-linecap="round" opacity="0.6">
-                    <line x1="38" y1="9" x2="38" y2="14.5" stroke="#9333ea" stroke-width="2" opacity="1" />
-                    <line x1="67" y1="38" x2="62.5" y2="38" stroke-width="1.5" />
-                    <line x1="38" y1="67" x2="38" y2="62.5" stroke-width="1.5" />
-                    <line x1="9" y1="38" x2="13.5" y2="38" stroke-width="1.5" />
-                    <line x1="52.5" y1="12.9" x2="50.5" y2="16.3" stroke-width="1.1" />
-                    <line x1="63.1" y1="23.5" x2="59.7" y2="25.5" stroke-width="1.1" />
-                    <line x1="63.1" y1="52.5" x2="59.7" y2="50.5" stroke-width="1.1" />
-                    <line x1="52.5" y1="63.1" x2="50.5" y2="59.7" stroke-width="1.1" />
-                    <line x1="23.5" y1="63.1" x2="25.5" y2="59.7" stroke-width="1.1" />
-                    <line x1="12.9" y1="52.5" x2="16.3" y2="50.5" stroke-width="1.1" />
-                    <line x1="12.9" y1="23.5" x2="16.3" y2="25.5" stroke-width="1.1" />
-                    <line x1="23.5" y1="12.9" x2="25.5" y2="16.3" stroke-width="1.1" />
-                  </g>
-                  <g id="tumorRotHand" transform="rotate(0 38 38)">
-                    <line x1="38" y1="38" x2="38" y2="14" stroke="#9333ea" stroke-width="2.4" stroke-linecap="round" />
-                    <circle cx="38" cy="14" r="3.6" fill="#9333ea" stroke="#ffffff" stroke-width="1.3" />
-                  </g>
-                  <circle cx="38" cy="38" r="3.2" fill="#0f172a" />
-                </svg>
-              </div>
-            </div>
-
-            <!-- Minimalistic Square Clock-Hand Plaque Rotation Dial (Bottom-Left Corner) -->
-            <div class="fundus-rot-overlay">
-              <div class="rot-dial-head">
-                <span class="rot-dial-label">Plaque</span>
-                <span class="rot-dial-val" id="plaqueRotationVal">0°</span>
-              </div>
-              <div class="rot-dial-box" id="plaqueRotDial" role="slider" tabindex="0"
-                   aria-label="Plaque Rotation" aria-valuemin="-180" aria-valuemax="180" aria-valuenow="0"
-                   data-tip-title="Plaque Rotation Dial"
-                   data-tip-sub="Drag clock hand · Wheel ±5° · Double-click to reset 0°">
-                <svg viewBox="0 0 76 76" width="60" height="60" class="rot-dial-svg">
-                  <circle cx="38" cy="38" r="30" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.3" />
-                  <g stroke="#94a3b8" stroke-linecap="round">
-                    <line x1="38" y1="9" x2="38" y2="14.5" stroke="#0284c7" stroke-width="2" />
-                    <line x1="67" y1="38" x2="62.5" y2="38" stroke="#64748b" stroke-width="1.5" />
-                    <line x1="38" y1="67" x2="38" y2="62.5" stroke="#64748b" stroke-width="1.5" />
-                    <line x1="9" y1="38" x2="13.5" y2="38" stroke="#64748b" stroke-width="1.5" />
-                    <line x1="52.5" y1="12.9" x2="50.5" y2="16.3" stroke-width="1.1" />
-                    <line x1="63.1" y1="23.5" x2="59.7" y2="25.5" stroke-width="1.1" />
-                    <line x1="63.1" y1="52.5" x2="59.7" y2="50.5" stroke-width="1.1" />
-                    <line x1="52.5" y1="63.1" x2="50.5" y2="59.7" stroke-width="1.1" />
-                    <line x1="23.5" y1="63.1" x2="25.5" y2="59.7" stroke-width="1.1" />
-                    <line x1="12.9" y1="52.5" x2="16.3" y2="50.5" stroke-width="1.1" />
-                    <line x1="12.9" y1="23.5" x2="16.3" y2="25.5" stroke-width="1.1" />
-                    <line x1="23.5" y1="12.9" x2="25.5" y2="16.3" stroke-width="1.1" />
-                  </g>
-                  <g id="plaqueRotHand" transform="rotate(0 38 38)">
-                    <line x1="38" y1="38" x2="38" y2="14" stroke="#0284c7" stroke-width="2.4" stroke-linecap="round" />
-                    <circle cx="38" cy="14" r="3.6" fill="#0284c7" stroke="#ffffff" stroke-width="1.3" />
-                  </g>
-                  <circle cx="38" cy="38" r="3.2" fill="#0f172a" />
-                </svg>
-              </div>
-            </div>
-          </div>
-          <div class="pos-readout fundus-pos-readout" id="tumorPosReadout">
-            Position: <span class="hint">Pending</span><br><span class="hint">Select OD / OS to activate anatomical position</span>
-          </div>
-          <div class="viz-footer-bar">
-            <label class="checkbox-inline" id="lockPlaqueWrap">
-              <input type="checkbox" id="lockPlaqueToTumor" checked />
-              <span>Center Plaque over Tumor</span>
-            </label>
-            <div style="display:flex; gap:4px; align-items:center;">
-              <button type="button" class="chip chip-xs" id="btnCenterCornea"
-                      data-tip-title="Center Plaque on Cornea"
-                      data-tip-sub="Places plaque centered over the Cornea apex (+Z anterior pole) and switches Fundus to Ant view">
-                Center on Cornea
-              </button>
-              <button type="button" class="chip chip-xs" id="btnAimNotch"
-                      data-tip-title="Aim Notch Toward ON"
-                      data-tip-sub="Auto-rotates plaque so the +X notch faces the Optic Nerve (ON)">
-                Aim Notch → ON
-              </button>
-            </div>
+          <button class="chip active" id="toggleComsPtsBtn"
+                  data-tip-title="COMS Central-Axis Points"
+                  data-tip-sub="Show/hide the 6 color-coded COMS reference points &amp; shared legend on both 2D slices">
+            COMS Pts
+          </button>
+          <div class="segmented" id="sliceIsoUnitToggle">
+            <button data-unit="pct">%</button>
+            <button data-unit="gy" class="active">Gy</button>
           </div>
         </div>
+      </div>
 
-        <div class="viz-box" id="cardPlaqueFace">
-          <div class="mini-head">
-            <h3>Plaque Seed Distribution <span class="hint" id="seedCountLabel">Active Seeds: 13/13</span></h3>
-            <div class="mini-head-actions">
-              <button type="button" class="chip chip-xs" id="btnLoadAllSeeds">Load All</button>
-            </div>
+      <div class="slices-unified-body">
+        <!-- Left: 2D Meridional Plane -->
+        <div class="slice-pane" id="cardSlice">
+          <div class="slice-subhead">
+            <span>Meridional Plane <span class="hint">(Longitudinal)</span></span>
+            <button class="chip view-max-btn" data-max-view="slice" aria-label="Maximize 2D Meridional Slice">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4v4M14 2l-4.5 4.5M6 14H2v-4M2 14l4.5-4.5"/></svg>
+            </button>
           </div>
-          <canvas id="plaqueLoaderCanvas" class="viz-canvas-lg"></canvas>
+          <canvas id="sliceCanvas"></canvas>
         </div>
+
+        <!-- Center Shared COMS Reference Legend -->
+        <div class="slices-shared-legend hidden" id="sharedComsLegend"></div>
+
+        <!-- Right: 2D Transverse Plane (Orthogonal 90°) -->
+        <div class="slice-pane" id="cardTransverse">
+          <div class="slice-subhead">
+            <span>Transverse Plane <span class="hint">(Orthogonal 90°)</span></span>
+            <button class="chip view-max-btn" data-max-view="transverse" aria-label="Maximize 2D Transverse Slice">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4v4M14 2l-4.5 4.5M6 14H2v-4M2 14l4.5-4.5"/></svg>
+            </button>
+          </div>
+          <canvas id="sliceTransverseCanvas"></canvas>
+        </div>
+      </div>
+
+      <div class="slice-caution-banner hidden" id="sliceTumorWarnBanner"></div>
+
+      <div class="slices-unified-foot">
+        <span id="sliceZoomHint">Zoom 1.0x · Wheel zoom · Left-drag pan · Dbl-click reset (Synced)</span>
       </div>
     </section>
 
-    <!-- Full-Width 3D Eye & COMS Plaque Viewport -->
+    <!-- Full-Width 3D Eye & COMS Plaque Viewport (Below 2D Orthogonal Slices) -->
     <section class="viewport-card viewport-card-full" id="card3d">
       <div class="viewport-toolbar">
         <div class="cam-presets">
@@ -631,57 +690,6 @@
           <span><i class="dot" style="background:#eab308"></i>Plaque</span>
         </div>
         <div class="viewport-hint">Left-drag rotate · Right-drag pan · Wheel zoom</div>
-      </div>
-    </section>
-
-    <!-- Unified Orthogonal 2D Dose Cross-Sections (Shared Controls & Center Legend) -->
-    <section class="slices-unified-card" id="centerPanel" data-layout="three">
-      <div class="slices-unified-head">
-        <h3>2D Orthogonal Dose Cross-Sections</h3>
-        <div class="mini-head-actions">
-          <button class="chip active" id="toggleComsPtsBtn"
-                  data-tip-title="COMS Central-Axis Points"
-                  data-tip-sub="Show/hide the 6 color-coded COMS reference points &amp; shared legend on both 2D slices">
-            COMS Pts
-          </button>
-          <div class="segmented" id="sliceIsoUnitToggle">
-            <button data-unit="pct">%</button>
-            <button data-unit="gy" class="active">Gy</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="slices-unified-body">
-        <!-- Left: 2D Meridional Plane -->
-        <div class="slice-pane" id="cardSlice">
-          <div class="slice-subhead">
-            <span>Meridional Plane <span class="hint">(Longitudinal)</span></span>
-            <button class="chip view-max-btn" data-max-view="slice" aria-label="Maximize 2D Meridional Slice">
-              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4v4M14 2l-4.5 4.5M6 14H2v-4M2 14l4.5-4.5"/></svg>
-            </button>
-          </div>
-          <canvas id="sliceCanvas"></canvas>
-        </div>
-
-        <!-- Center Shared COMS Reference Legend -->
-        <div class="slices-shared-legend hidden" id="sharedComsLegend"></div>
-
-        <!-- Right: 2D Transverse Plane (Orthogonal 90°) -->
-        <div class="slice-pane" id="cardTransverse">
-          <div class="slice-subhead">
-            <span>Transverse Plane <span class="hint">(Orthogonal 90°)</span></span>
-            <button class="chip view-max-btn" data-max-view="transverse" aria-label="Maximize 2D Transverse Slice">
-              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4v4M14 2l-4.5 4.5M6 14H2v-4M2 14l4.5-4.5"/></svg>
-            </button>
-          </div>
-          <canvas id="sliceTransverseCanvas"></canvas>
-        </div>
-      </div>
-
-      <div class="slice-caution-banner hidden" id="sliceTumorWarnBanner"></div>
-
-      <div class="slices-unified-foot">
-        <span id="sliceZoomHint">Zoom 1.0x · Wheel zoom · Left-drag pan · Dbl-click reset (Synced)</span>
       </div>
     </section>
 

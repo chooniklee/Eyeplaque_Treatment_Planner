@@ -404,8 +404,13 @@
             </tr>
             <tr>
               <td class="left"><strong>Peak</strong></td>
-              <td class="left"><code>r = t</code>, <code>h = cos(πt/2)¹·³⁵</code></td>
-              <td class="left">Smooth rounded-apex bell profile with narrower shoulders (zero needle kink)</td>
+              <td class="left"><code>r = t</code>, <code>h = (1 - t²) / (1 + t²)</code></td>
+              <td class="left">Clinically realistic rounded-apex bell profile with slim tapered shoulders and clean finite landing slope (<code>h'(1) = -1</code>, zero pinched tail)</td>
+            </tr>
+            <tr>
+              <td class="left"><strong>Dome ↔ Peak Blend</strong></td>
+              <td class="left"><code>r = t</code>, <code>h = (1 - α)·h<sub>dome</sub>(t) + α·h<sub>peak</sub>(t)</code></td>
+              <td class="left">Continuous slider morphing (<code>α ∈ [0, 1]</code>) between broad convex Dome (<code>α = 0</code>) and slim-shoulder Peak (<code>α = 1</code>)</td>
             </tr>
             <tr>
               <td class="left"><strong>Plateau</strong></td>
