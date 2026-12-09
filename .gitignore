@@ -10,6 +10,9 @@ start_tps.bat
 serve.ps1
 serve.mjs
 test_physics.mjs
+test_notchClearance.mjs
+CustomEyeplaque (Conformer)/
+Antigravity was used.txt
 
 # OS / Editor clutter
 desktop.ini

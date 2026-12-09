@@ -9,6 +9,7 @@
 
 import { EYE_ANATOMY, clockAndLimbusToNormal, getOpticDiscNormal, buildLocalFrameFromNormal, buildTumorFrameFromNormal, worldToPlaqueLocal, plaqueLocalToWorld, evaluateTumorProfile } from './eyeModel.js';
 import { COMS_REF_POINTS, COMS_RX_POINT_COLOR } from './physics.js';
+import { getCustomPlaqueDef } from './customPlaques.js';
 import { doseColorRGBA } from './viewport3d.js';
 
 const DEG2RAD = Math.PI / 180;
@@ -78,9 +79,10 @@ export class PlaqueLoaderCanvas {
       }
     });
 
-    // Cursor-anchored mouse-wheel zoom (enabled for COMS 16 mm – 22 mm plaques)
+    // Cursor-anchored mouse-wheel zoom (enabled for COMS 16 mm – 22 mm plaques & Custom Conformer)
     canvas.addEventListener('wheel', (e) => {
-      if (!this._lastParams || this._lastParams.forPdf || (this._lastParams.plaqueSize || 0) < 16) return;
+      const isCust = Boolean(this._lastParams?.doseField?.isCustom);
+      if (!this._lastParams || this._lastParams.forPdf || (!isCust && (this._lastParams.plaqueSize || 0) < 16)) return;
       e.preventDefault();
       const rect = canvas.getBoundingClientRect();
       const mx = e.clientX - rect.left;
@@ -130,7 +132,10 @@ export class PlaqueLoaderCanvas {
   render(params) {
     this._lastParams = params;
     const { plaqueSize, isNotched, doseField, dataset, rotationDeg = 0 } = params;
-    const zoomEnabled = !params.forPdf && plaqueSize >= 16;
+    const isCustom = Boolean(doseField && doseField.isCustom);
+    const customDef = isCustom ? getCustomPlaqueDef(doseField.customPlaqueId) : null;
+    const effPlaqueSize = isCustom ? customDef.outerMajorMm : plaqueSize;
+    const zoomEnabled = !params.forPdf && effPlaqueSize >= 16;
     if (!zoomEnabled && (this.zoom !== 1.0 || this.panX !== 0 || this.panY !== 0)) {
       this.zoom = 1.0;
       this.panX = 0;
@@ -148,12 +153,79 @@ export class PlaqueLoaderCanvas {
     const cx = w * 0.5 + effPanX;
     const cy = (params.forPdf ? h * 0.5 : h * 0.485) + effPanY;
     const maxR = Math.min(w, h) * (params.forPdf ? 0.41 : 0.45) * effZoom;
-    const halfDia = plaqueSize * 0.5;
-    const lipWallMm = 0.65; // Official 0.5 mm gold alloy lip + bevel outside Silastic carrier
+    const halfDia = effPlaqueSize * 0.5;
+    const lipWallMm = isCustom ? 0.0 : 0.65;
     const outerR = halfDia + lipWallMm;
-    const sc = maxR / (outerR + 1.45);
-    const notchAllowed = isNotched && plaqueSize >= 12;
+    const sc = maxR / (outerR + (isCustom ? 0.9 : 1.45));
+    const notchAllowed = !isCustom && isNotched && plaqueSize >= 12;
 
+    if (isCustom) {
+      // Custom 3D-Printed BioMed Clear Resin Conformer Face (Elliptical Shell + 14 mm Central Cornea Opening + 12 Suture Holes)
+      const rxOut = (customDef.outerMajorMm * 0.5) * sc;
+      const ryOut = (customDef.outerMinorMm * 0.5) * sc;
+      const rHole = (customDef.corneaHoleDiamMm * 0.5) * sc;
+
+      ctx.save();
+      // Subtle resin gradient fill (evenodd punches out central 14 mm cornea opening)
+      const resinGrad = ctx.createRadialGradient(cx - rxOut * 0.2, cy - ryOut * 0.2, rHole * 0.6, cx, cy, rxOut);
+      resinGrad.addColorStop(0, '#f0f9ff');
+      resinGrad.addColorStop(0.55, '#bae6fd');
+      resinGrad.addColorStop(1, '#7dd3fc');
+
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rxOut, ryOut, 0, 0, Math.PI * 2);
+      ctx.moveTo(cx + rHole, cy);
+      ctx.arc(cx, cy, rHole, 0, Math.PI * 2, true);
+      ctx.fillStyle = resinGrad;
+      ctx.fill('evenodd');
+
+      // Outer elliptical rim & inner corneal opening rim
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rxOut, ryOut, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, rHole, 0, Math.PI * 2);
+      ctx.strokeStyle = '#0369a1';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 2]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Subtle axes & center corneal opening label
+      ctx.strokeStyle = 'rgba(2, 132, 199, 0.22)';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(cx - rxOut, cy); ctx.lineTo(cx + rxOut, cy);
+      ctx.moveTo(cx, cy - ryOut); ctx.lineTo(cx, cy + ryOut);
+      ctx.stroke();
+
+      ctx.fillStyle = '#0369a1';
+      ctx.font = '600 10.5px Inter, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('Cornea Opening', cx, cy - 6);
+      ctx.font = '500 9.5px Inter, system-ui, sans-serif';
+      ctx.fillStyle = '#64748b';
+      ctx.fillText(`Ø ${customDef.corneaHoleDiamMm.toFixed(1)} mm`, cx, cy + 7);
+
+      // 4 bilateral suture holes (2 at 3:00, 2 at 9:00) matching EyeplaqueConformer09.stl
+      const holePx = Math.max(2.6, 0.72 * sc);
+      for (const hPt of (customDef.sutureHolesMm || [])) {
+        const hx = cx + hPt.x * sc;
+        const hy = cy - hPt.y * sc;
+        ctx.beginPath();
+        ctx.arc(hx, hy, holePx, 0, Math.PI * 2);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fill();
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = 1.15;
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else {
     // Draw realistic COMS suture lugs (4 for 10 mm, 6 for 12-22 mm) as seamless rounded-trapezoid tabs
     const lugAnglesDeg = plaqueSize === 10
       ? [112, 160, 200, 248]
@@ -281,6 +353,7 @@ export class PlaqueLoaderCanvas {
       ctx.restore();
     }
     ctx.restore();
+    } // end COMS plaque face
 
     // Draw seeds & build click hit-targets (using exact Plaque Simulator seed active length & slender profile)
     this._hitTargets = [];
@@ -338,7 +411,9 @@ export class PlaqueLoaderCanvas {
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'left';
       ctx.font = '700 11.5px Inter, system-ui, sans-serif';
-      const titleTxt = `COMS ${plaqueSize} mm ${notchAllowed ? 'Notched' : 'Round'}`;
+      const titleTxt = isCustom
+        ? `${customDef.shortName} (12-Seed Resin)`
+        : `COMS ${plaqueSize} mm ${notchAllowed ? 'Notched' : 'Round'}`;
       const tw = ctx.measureText(titleTxt).width;
       const boxW = tw + 14;
       const boxH = 21;
@@ -359,7 +434,7 @@ export class PlaqueLoaderCanvas {
       ctx.fillStyle = '#475569';
       ctx.font = '600 10px system-ui, sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(`Coords: ${dataset.toUpperCase()}`, 8, h - 7);
+      ctx.fillText(isCustom ? 'Coords: STL (Exact)' : `Coords: ${dataset.toUpperCase()}`, 8, h - 7);
       ctx.textAlign = 'right';
       ctx.fillText(`Rot ${Math.round(rotationDeg)}° · Click seed to toggle`, w - 8, h - 7);
 
@@ -897,8 +972,43 @@ export class FundusMapCanvas {
       ctx.restore();
     }
 
-    // True COMS Plaque perimeter (with notch!) & projected seed dots
+    // True COMS or Custom Conformer Plaque perimeter & projected seed dots
     if (plaqueFrame) {
+      const isCustom = Boolean(doseField && doseField.isCustom);
+      if (isCustom) {
+        const cDef = getCustomPlaqueDef(doseField.customPlaqueId);
+        const zOriginLocal = 11.0 - cDef.seatOffsetZMm;
+        const rInStl = cDef.innerRadiusStlMm;
+        const drawConformerLoop = (rxMm, ryMm, strokeColor, dashArr, lw) => {
+          ctx.save();
+          ctx.beginPath();
+          const steps = 96;
+          let prevPt = null;
+          for (let i = 0; i <= steps; i++) {
+            const phi = (i / steps) * Math.PI * 2;
+            const lx = rxMm * Math.cos(phi);
+            const ly = ryMm * Math.sin(phi);
+            const rho2 = lx * lx + ly * ly;
+            const zStl = Math.sqrt(Math.max(1, rInStl * rInStl - rho2));
+            const lz = zOriginLocal - zStl;
+            const wPt = plaqueLocalToWorld(lx, ly, lz, plaqueFrame);
+            const p2 = projectWorld(wPt);
+            const isAntipodeJump = prevPt && Math.hypot(p2.x - prevPt.x, p2.y - prevPt.y) > maxR * 0.85;
+            if (i === 0 || isAntipodeJump) ctx.moveTo(p2.x, p2.y);
+            else ctx.lineTo(p2.x, p2.y);
+            prevPt = p2;
+          }
+          ctx.strokeStyle = strokeColor;
+          ctx.lineWidth = lw;
+          ctx.setLineDash(dashArr);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        };
+        // Outer elliptical rim (23.86 x 21.04 mm) & inner 14.02 mm corneal opening
+        drawConformerLoop(cDef.outerMajorMm * 0.5, cDef.outerMinorMm * 0.5, '#0284c7', [5, 2.5], 2.0);
+        drawConformerLoop(cDef.corneaHoleDiamMm * 0.5, cDef.corneaHoleDiamMm * 0.5, '#0369a1', [3, 2], 1.6);
+      } else {
       const halfDia = plaqueSize * 0.5;
       const notchAllowed = isNotched && plaqueSize >= 12;
       ctx.save();
@@ -931,6 +1041,7 @@ export class FundusMapCanvas {
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.restore();
+      }
 
       // Active seed projections
       if (doseField) {
@@ -1272,7 +1383,10 @@ export class MeridionalSliceCanvas {
     const limbusR = R_out * Math.sin(thetaLimbus);
     const limbusZ = R_out * Math.cos(thetaLimbus);
 
-    if (!isTransverse && showLayer('cornea', true)) {
+    const isCustomPlaque = Boolean(doseField && doseField.isCustom);
+    const showAntStructures = !isTransverse || isCustomPlaque;
+
+    if (showAntStructures && showLayer('cornea', true)) {
       const domeH = EYE_ANATOMY.corneaApexZMm - limbusZ;
       ctx.save();
       ctx.beginPath();
@@ -1289,7 +1403,7 @@ export class MeridionalSliceCanvas {
       ctx.restore();
     }
 
-    if (!isTransverse && showLayer('iris', true)) {
+    if (showAntStructures && showLayer('iris', true)) {
       const zIris = limbusZ - 0.55;
       ctx.save();
       ctx.strokeStyle = '#475569';
@@ -1302,7 +1416,7 @@ export class MeridionalSliceCanvas {
       ctx.restore();
     }
 
-    if (!isTransverse && showLayer('lens', true)) {
+    if (showAntStructures && showLayer('lens', true)) {
       ctx.save();
       ctx.beginPath();
       for (let i = 0; i <= 40; i++) {
@@ -1500,8 +1614,84 @@ export class MeridionalSliceCanvas {
     }
     ctx.restore();
 
-    // 6. COMS Gold Plaque cross-section (TG-129 Fig. 2: 0.5 mm gold backing + raised lip enclosing Silastic insert)
+    // 6. Plaque cross-section: COMS Gold Plaque OR Custom 3D-Printed BioMed Clear Resin Conformer
     if (showLayer('plaque', true)) {
+      if (isCustomPlaque) {
+        const cDef = getCustomPlaqueDef(doseField.customPlaqueId);
+        // Effective half-width of the elliptical Conformer along this slice's uAxis
+        const semiA = cDef.outerMajorMm * 0.5;
+        const semiB = cDef.outerMinorMm * 0.5;
+        const uNorm = Math.hypot(uxDotX, uxDotY) || 1;
+        const rOuterU = 1 / Math.hypot((uxDotX / uNorm) / semiA, (uxDotY / uNorm) / semiB);
+        const rHoleU = cDef.corneaHoleDiamMm * 0.5;
+        const rInS = cDef.innerRadiusStlMm;
+        const rOutS = cDef.outerRadiusStlMm;
+        const rMid = 0.5 * (rInS + rOutS);
+        const rCap = 0.5 * (rOutS - rInS); // ~0.94 mm rounded fillet radius matching 3D-printed Conformer rim
+        const vCenter = cDef.seatOffsetZMm;
+
+        // Place rounded end-cap centers on rMid so inner rim starts at rHoleU and outer rim ends at rOuterU
+        const thIn = Math.asin(Math.min(0.92, (rHoleU + rCap * 0.85) / rMid));
+        const thOut = Math.asin(Math.min(0.95, Math.max(thIn + 0.08, (rOuterU - rCap * 0.85) / rMid)));
+
+        ctx.save();
+        ctx.fillStyle = 'rgba(186, 230, 253, 0.72)';
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = 1.4;
+        ctx.lineJoin = 'round';
+        // Draw left & right smoothly rounded resin ring cross-section lobes flanking the 14 mm open cornea
+        for (const sgn of [-1, 1]) {
+          ctx.beginPath();
+          const nArc = 18;
+          const nCap = 12;
+
+          // 1. Inner concave arc (rInS) from thIn -> thOut
+          for (let i = 0; i <= nArc; i++) {
+            const th = thIn + (thOut - thIn) * (i / nArc);
+            const u = sgn * rInS * Math.sin(th);
+            const v = vCenter + rInS * Math.cos(th);
+            if (i === 0) ctx.moveTo(toX(u), toY(v));
+            else ctx.lineTo(toX(u), toY(v));
+          }
+
+          // 2. Smooth semicircular outer rim fillet around (rMid, thOut)
+          const uOutC = sgn * rMid * Math.sin(thOut);
+          const vOutC = vCenter + rMid * Math.cos(thOut);
+          const rxO = sgn * Math.sin(thOut), ryO = Math.cos(thOut);   // radially outward
+          const txO = sgn * Math.cos(thOut), tyO = -Math.sin(thOut);  // tangentially outward (toward rim)
+          for (let i = 1; i <= nCap; i++) {
+            const a = (i / nCap) * Math.PI; // 0 (inner surface) -> pi/2 (outer rim tip) -> pi (outer surface)
+            const u = uOutC + rCap * (-Math.cos(a) * rxO + Math.sin(a) * txO);
+            const v = vOutC + rCap * (-Math.cos(a) * ryO + Math.sin(a) * tyO);
+            ctx.lineTo(toX(u), toY(v));
+          }
+
+          // 3. Outer convex arc (rOutS) from thOut -> thIn
+          for (let i = 1; i <= nArc; i++) {
+            const th = thOut - (thOut - thIn) * (i / nArc);
+            const u = sgn * rOutS * Math.sin(th);
+            const v = vCenter + rOutS * Math.cos(th);
+            ctx.lineTo(toX(u), toY(v));
+          }
+
+          // 4. Smooth semicircular inner corneal-opening rim fillet around (rMid, thIn)
+          const uInC = sgn * rMid * Math.sin(thIn);
+          const vInC = vCenter + rMid * Math.cos(thIn);
+          const rxI = sgn * Math.sin(thIn), ryI = Math.cos(thIn);     // radially outward
+          const txI = -sgn * Math.cos(thIn), tyI = Math.sin(thIn);    // tangentially inward (toward cornea hole)
+          for (let i = 1; i < nCap; i++) {
+            const a = (i / nCap) * Math.PI; // 0 (outer surface) -> pi/2 (cornea rim tip) -> pi (inner surface)
+            const u = uInC + rCap * (Math.cos(a) * rxI + Math.sin(a) * txI);
+            const v = vInC + rCap * (Math.cos(a) * ryI + Math.sin(a) * tyI);
+            ctx.lineTo(toX(u), toY(v));
+          }
+
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else {
       const halfIn = Math.min(plaqueSize * 0.5, R_out - 0.65);
       const halfOut = Math.min(halfIn + 0.5, R_out - 0.15);
       const rBackIn = R_out + 2.25;
@@ -1543,6 +1733,7 @@ export class MeridionalSliceCanvas {
       ctx.fill();
       ctx.stroke();
       ctx.restore();
+      }
     }
 
     // True 2D Cutting-Plane Cutout Boundaries for I-125 Seeds (only seeds physically intersected by this plane!)
@@ -1657,6 +1848,8 @@ export class MeridionalSliceCanvas {
     if (showComsPoints) {
       ctx.save();
       for (const pt of comsDrawPts) {
+        // In Custom Conformer mode, Rx point sits under the peripheral ring (drawn in Step 9), not on the empty cornea axis
+        if (isCustomPlaque && pt.id === 'rx') continue;
         const py = toY(R_in - pt.zMm);
         const px = toX(0);
         const isRx = pt.id === 'rx';
@@ -1698,7 +1891,79 @@ export class MeridionalSliceCanvas {
     }
 
     // 9. Topmost Layer: Rx Depth Double-Headed Arrow (↕) & "Rx X.X mm" Label (black with white outline)
-    {
+    if (isCustomPlaque) {
+      // Custom Conformer Ring Rx Point: radially inward from Conformer inner surface under the seed ring
+      const cDef = getCustomPlaqueDef(doseField.customPlaqueId);
+      const rInS = cDef.innerRadiusStlMm;
+      const vCenter = cDef.seatOffsetZMm;
+      // On Transverse slice (u = +X horizontal, major axis) -> theta ~43.4 deg; on Meridional slice (u = ±Y vertical) -> theta ~36.6 deg
+      const ringRho = isTransverse ? 10.55 : 9.15;
+      const th = Math.asin(Math.min(0.95, ringRho / cDef.seedRadiusStlMm));
+      const uSurf = rInS * Math.sin(th);
+      const vSurf = vCenter + rInS * Math.cos(th);
+      const rRx = Math.max(2.0, rInS - rxDepthMm);
+      const uRx = rRx * Math.sin(th);
+      const vRx = vCenter + rRx * Math.cos(th);
+
+      const x0 = toX(uSurf), y0 = toY(vSurf);
+      const x1 = toX(uRx), y1 = toY(vRx);
+      const dx = x1 - x0, dy = y1 - y0;
+      const dist = Math.hypot(dx, dy) || 1;
+      const ux = dx / dist, uy = dy / dist;
+      const px = -uy, py = ux;
+      const ah = Math.max(3.2, Math.min(5.2, dist * 0.35));
+      const aw = ah * 0.72;
+
+      const drawRadArrow = () => {
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        if (dist >= 6) {
+          ctx.moveTo(x0 + ux * ah + px * aw, y0 + uy * ah + py * aw);
+          ctx.lineTo(x0, y0);
+          ctx.lineTo(x0 + ux * ah - px * aw, y0 + uy * ah - py * aw);
+          ctx.moveTo(x1 - ux * ah + px * aw, y1 - uy * ah + py * aw);
+          ctx.lineTo(x1, y1);
+          ctx.lineTo(x1 - ux * ah - px * aw, y1 - uy * ah - py * aw);
+        }
+      };
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 4.2;
+      drawRadArrow();
+      ctx.stroke();
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 1.65;
+      drawRadArrow();
+      ctx.stroke();
+
+      // Red Rx target dot
+      ctx.beginPath();
+      ctx.arc(x1, y1, 4.4, 0, Math.PI * 2);
+      ctx.fillStyle = COMS_RX_POINT_COLOR;
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      // Crisp black label with white halo
+      const rxLabel = `Rx ${rxDepthMm.toFixed(1)} mm`;
+      const lx = x1 - 7;
+      const ly = y1 + 11;
+      ctx.font = 'bold 11px system-ui, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3.6;
+      ctx.miterLimit = 2;
+      ctx.strokeText(rxLabel, lx, ly);
+      ctx.fillStyle = '#000000';
+      ctx.fillText(rxLabel, lx, ly);
+      ctx.restore();
+    } else {
       const xAxisPx = toX(0);
       const yScl = toY(R_in);
       const yRx = toY(R_in - rxDepthMm);

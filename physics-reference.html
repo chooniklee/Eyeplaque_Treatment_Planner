@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Physics Parameters Reference — COMS Eye Plaque Web TPS</title>
+  <title>Physics Parameters Reference — Eyeplaque TPS (COMS and Custom)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -281,15 +281,16 @@
   <header class="ref-header">
     <div class="ref-header-inner">
       <div>
-        <h1>COMS Eye Plaque TPS — Physics Parameters Reference</h1>
-        <div class="sub">Live tables imported directly from TPS calculation modules (<code>src/physics.js</code> &amp; <code>src/eyeModel.js</code>)</div>
+        <h1>Eyeplaque TPS (COMS and Custom) — Physics Parameters Reference</h1>
+        <div class="sub">Live tables imported directly from TPS modules (<code>src/physics.js</code>, <code>src/customPlaques.js</code> &amp; <code>src/eyeModel.js</code>)</div>
       </div>
       <nav class="ref-nav">
         <a href="#sec-source">Source &amp; TG-43U1</a>
         <a href="#sec-tables">g(r) &amp; F(r,θ)</a>
         <a href="#sec-tg129">TG-129 HCF</a>
-        <a href="#sec-coords">COMS Seed Coords</a>
-        <a href="#sec-eye">Eye &amp; Tumor Model</a>
+        <a href="#sec-coords">COMS Coords</a>
+        <a href="#sec-custom">Conformer2022</a>
+        <a href="#sec-eye">Eye &amp; Tumor</a>
         <a href="#sec-refs">References</a>
       </nav>
     </div>
@@ -356,10 +357,136 @@
       <div class="table-wrap" id="seedCoordTableWrap"></div>
     </section>
 
-    <!-- 5. Eye Model, COMS Reference Points & Tumor Shapes -->
+    <!-- 5. Custom 3D-Printed Eye Plaque: Conformer2022 -->
+    <section class="card" id="sec-custom">
+      <h2>
+        <span>5. Custom 3D-Printed Eye Plaque — Conformer2022 (Anterior Conjunctival)</span>
+        <span class="badge-live">Live from src/customPlaques.js</span>
+      </h2>
+      <div class="kv-grid" id="customPlaqueKvGrid"></div>
+      <div class="note-box" style="margin-top:8px;">
+        <strong>Dosimetry &amp; Seating Model:</strong>
+        3D-printed in biocompatible <strong>Formlabs BioMed Clear Resin</strong> (water-equivalent polymer, <strong>no gold alloy backing</strong> → TG-129 gold/Silastic HCF is N/A).
+        Evaluated with <strong>AAPM TG-43U1 1D Point-Source</strong> (<code>G_P(r) = 1/r²</code>, <code>g_P(r)</code>, <code>F = 1.0</code>); exact 3D tangential seed axis vectors are preserved in <code>src/customPlaques.js</code> for optional 2D Line-Source evaluation.
+        STL geometry (<code>R_in = 14.124 mm</code>) is shifted <code>ΔZ = −2.52 mm</code> along the optical axis so the 14.0 mm corneal opening rim contacts the anterior outer sclera (<code>R_out = 12.0 mm</code>) flush with ~0.4 mm conjunctival clearance under the peripheral ring.
+      </div>
+
+      <h3>Coordinate Systems: STL Center vs. Eye vs. Plaque-Local</h3>
+      <div class="callout-info" style="display:flex; gap:18px; align-items:center; flex-wrap:wrap; margin-bottom:10px;">
+        <svg viewBox="0 0 430 220" width="430" height="220" style="flex:0 0 auto; border-radius:6px; max-width:100%; height:auto;" aria-label="STL vs Plaque-Local Coordinate Diagram">
+          <rect x="0" y="0" width="430" height="220" rx="6" fill="#ffffff" stroke="#bae6fd" stroke-width="1"/>
+
+          <!-- Title -->
+          <text x="12" y="17" font-size="9.5" font-weight="700" fill="#0f172a">SAGITTAL CROSS-SECTION (Conformer2022 Seated on Anterior Eye)</text>
+
+          <!-- Optical Axis (horizontal centerline at y = 112) -->
+          <line x1="20" y1="112" x2="412" y2="112" stroke="#94a3b8" stroke-width="1" stroke-dasharray="4 3"/>
+          <text x="410" y="106" font-size="8.5" font-weight="700" fill="#0369a1" text-anchor="end">Anterior (+Z_stl / +Z_eye)</text>
+
+          <!-- Eye Globe centered at (165, 112), scale = 6.2 px/mm: R_out = 12mm -> 74.4px, R_in = 11mm -> 68.2px -->
+          <circle cx="165" cy="112" r="74.4" fill="rgba(241,245,249,0.55)" stroke="#475569" stroke-width="1.5"/>
+          <circle cx="165" cy="112" r="68.2" fill="none" stroke="#94a3b8" stroke-width="1" stroke-dasharray="3 2.5"/>
+
+          <!-- Cornea bulge on +Z right side -->
+          <path d="M 230.1 76.0 Q 256 112 230.1 148.0" fill="rgba(224,242,254,0.55)" stroke="#0284c7" stroke-width="1.4"/>
+          <text x="254" y="96" font-size="8" font-weight="700" fill="#0369a1">Cornea</text>
+
+          <!-- Conformer2022 STL Shell centered at (165 - 2.52*6.2 = 149.4, 112) -->
+          <!-- R_in = 14.124*6.2 = 87.6px, R_out = 16.0*6.2 = 99.2px -->
+          <!-- Upper resin lobe (rounded capsule between theta = 31..48 deg) -->
+          <path d="M 224.0 66.5 A 87.6 87.6 0 0 0 207.8 46.8 A 5.8 5.8 0 0 1 215.6 38.2 A 99.2 99.2 0 0 1 234.0 60.5 A 5.8 5.8 0 0 1 224.0 66.5 Z"
+                fill="rgba(186,230,253,0.82)" stroke="#0284c7" stroke-width="1.4"/>
+          <!-- Lower resin lobe (symmetric) -->
+          <path d="M 224.0 157.5 A 87.6 87.6 0 0 1 207.8 177.2 A 5.8 5.8 0 0 0 215.6 185.8 A 99.2 99.2 0 0 0 234.0 163.5 A 5.8 5.8 0 0 0 224.0 157.5 Z"
+                fill="rgba(186,230,253,0.82)" stroke="#0284c7" stroke-width="1.4"/>
+
+          <!-- Seed markers inside upper & lower slots -->
+          <circle cx="222" cy="51" r="3.4" fill="#0369a1" stroke="#ffffff" stroke-width="1"/>
+          <circle cx="222" cy="173" r="3.4" fill="#0369a1" stroke="#ffffff" stroke-width="1"/>
+          <text x="241" y="47" font-size="8.2" font-weight="700" fill="#0369a1">Conformer2022 STL</text>
+          <text x="241" y="57" font-size="7.6" fill="#475569">Seed Ring (R_seed = 15.34 mm)</text>
+
+          <!-- Rx 2.0 mm point at true scale (~0.9 mm inside dashed inner sclera, 2.0 mm inward from Conformer inner surface) -->
+          <line x1="216.5" y1="165.5" x2="210.5" y2="159.5" stroke="#dc2626" stroke-width="1.4"/>
+          <path d="M 210.2 162.8 L 209.6 158.6 L 213.8 159.2" fill="none" stroke="#dc2626" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="207.8" cy="157.0" r="3.6" fill="#dc2626" stroke="#ffffff" stroke-width="1.2"/>
+          <text x="242" y="176" font-size="8.2" font-weight="700" fill="#dc2626">Rx Point (2.0 mm inward)</text>
+
+          <!-- 1. STL Origin (x = 149.4, y = 112) -->
+          <circle cx="149.4" cy="112" r="4" fill="#0284c7" stroke="#ffffff" stroke-width="1.2"/>
+          <line x1="149.4" y1="112" x2="132" y2="148" stroke="#0284c7" stroke-width="1" stroke-dasharray="2 2"/>
+          <text x="130" y="158" font-size="8.2" font-weight="700" fill="#0284c7" text-anchor="middle">STL Origin (0,0,0)</text>
+          <text x="130" y="168" font-size="7.3" fill="#475569" text-anchor="middle">Shell center (ΔZ = −2.52)</text>
+          <!-- +Z_stl arrow -->
+          <line x1="149.4" y1="112" x2="190" y2="112" stroke="#0284c7" stroke-width="2"/>
+          <path d="M 186 108.5 L 192 112 L 186 115.5" fill="none" stroke="#0284c7" stroke-width="1.8" stroke-linecap="round"/>
+          <text x="176" y="104" font-size="8" font-weight="700" fill="#0284c7">+Z_stl</text>
+
+          <!-- 2. Eye Center (x = 165, y = 112) -->
+          <circle cx="165" cy="112" r="3.4" fill="#f59e0b" stroke="#ffffff" stroke-width="1.1"/>
+          <line x1="165" y1="112" x2="165" y2="75" stroke="#d97706" stroke-width="1" stroke-dasharray="2 2"/>
+          <text x="165" y="69" font-size="8" font-weight="700" fill="#b45309" text-anchor="middle">Eye Center</text>
+          <text x="165" y="79" font-size="7.2" fill="#92400e" text-anchor="middle">(z_local = +11.0)</text>
+
+          <!-- ΔZ = 2.52 mm bracket between STL origin and Eye Center -->
+          <line x1="149.4" y1="127" x2="165" y2="127" stroke="#0f172a" stroke-width="1.2"/>
+          <line x1="149.4" y1="124" x2="149.4" y2="130" stroke="#0f172a" stroke-width="1.1"/>
+          <line x1="165" y1="124" x2="165" y2="130" stroke="#0f172a" stroke-width="1.1"/>
+          <text x="157" y="139" font-size="7.5" font-weight="700" fill="#0f172a" text-anchor="middle">2.52</text>
+
+          <!-- 3. Plaque-Local Origin at Anterior Inner Sclera (x = 165 + 68.2 = 233.2, y = 112) -->
+          <circle cx="233.2" cy="112" r="4" fill="#7c3aed" stroke="#ffffff" stroke-width="1.2"/>
+          <!-- +Z_local arrow pointing INWARD (left, toward Eye Center) -->
+          <line x1="233.2" y1="112" x2="199" y2="112" stroke="#7c3aed" stroke-width="2"/>
+          <path d="M 203 108.5 L 197 112 L 203 115.5" fill="none" stroke="#7c3aed" stroke-width="1.8" stroke-linecap="round"/>
+          <text x="215" y="126" font-size="8" font-weight="700" fill="#7c3aed" text-anchor="middle">+Z_local</text>
+
+          <line x1="233.2" y1="112" x2="275" y2="135" stroke="#7c3aed" stroke-width="1" stroke-dasharray="2 2"/>
+          <text x="278" y="136" font-size="8.2" font-weight="700" fill="#6d28d9">Plaque-Local Origin (0,0,0)</text>
+          <text x="278" y="146" font-size="7.4" fill="#475569">Anterior Inner Sclera (R_in = 11 mm)</text>
+          <text x="278" y="156" font-size="7.4" fill="#475569">+Z_local points inward (COMS std)</text>
+
+          <!-- Vertical +Y axis legend (top-left) -->
+          <g transform="translate(22, 34)">
+            <line x1="0" y1="22" x2="0" y2="2" stroke="#334155" stroke-width="1.3"/>
+            <path d="M -3 6 L 0 1 L 3 6" fill="none" stroke="#334155" stroke-width="1.3"/>
+            <text x="5" y="8" font-size="7.8" font-weight="700" fill="#334155">+Y (Sup / 12:00)</text>
+            <circle cx="0" cy="22" r="2.2" fill="#334155"/>
+            <text x="6" y="25" font-size="7.4" fill="#475569">+X (3:00, into/out)</text>
+          </g>
+
+          <!-- Bottom formula bar -->
+          <rect x="12" y="191" width="406" height="21" rx="4" fill="#f8fafc" stroke="#cbd5e1" stroke-width="0.9"/>
+          <text x="215" y="204.5" font-size="8.4" font-weight="700" fill="#0f172a" text-anchor="middle">
+            x_local = x_stl   ·   y_local = y_stl   ·   z_eye = z_stl − 2.52 mm   ·   z_local = 11.0 − z_eye = 13.52 − z_stl
+          </text>
+        </svg>
+
+        <div style="flex:1 1 250px; font-size:12px; color:#334155; line-height:1.55;">
+          <div><strong>1. STL Center (<code>x, y, z_stl</code>)</strong></div>
+          <div style="margin-bottom:7px;">
+            Origin at the <strong>Conformer2022 spherical shell center</strong> (direct OpenSCAD/STL coordinates; <code>+Z_stl</code> Anterior).
+            Best for standalone Excel 2nd checks (no offset shift required).
+          </div>
+          <div><strong>2. Plaque-Local (<code>x, y, z_local</code>)</strong></div>
+          <div style="margin-bottom:7px;">
+            Origin at the <strong>Anterior Inner Sclera</strong> (<code>R_in = 11.0 mm</code>), with <code>+Z_local</code> pointing <strong>inward</strong> toward the Globe Center (<code>z_local = +11.0 mm</code>) — identical to the standard COMS / TG-129 convention.
+          </div>
+          <div><strong>3. Distance Invariance</strong></div>
+          <div>
+            Because <code>x</code> and <code>y</code> are identical and <code>z_local = 13.52 − z_stl</code> is a pure rigid reflection + shift, every seed-to-Rx distance <code>r</code> is <strong>100% identical</strong> in both frames.
+          </div>
+        </div>
+      </div>
+
+      <h3>Conformer2022 — 12 Exact STL-Extracted Seed Slot Coordinates (mm)</h3>
+      <div class="table-wrap" id="customSeedTableWrap"></div>
+    </section>
+
+    <!-- 6. Eye Model, COMS Reference Points & Tumor Shapes -->
     <section class="card" id="sec-eye">
       <h2>
-        <span>5. Gullstrand / COMS Eye Model, Reference Points &amp; Tumor Morphologies</span>
+        <span>6. Gullstrand / COMS Eye Model, Reference Points &amp; Tumor Morphologies</span>
         <span class="badge-live">Live from src/eyeModel.js</span>
       </h2>
       <div class="two-col">
@@ -501,9 +628,9 @@
       </div>
     </section>
 
-    <!-- 6. References -->
+    <!-- 7. References -->
     <section class="card" id="sec-refs">
-      <h2><span>6. Key Clinical &amp; Medical Physics References</span></h2>
+      <h2><span>7. Key Clinical &amp; Medical Physics References</span></h2>
       <ol class="ref-list">
         <li><strong>Rivard MJ, Coursey BM, DeWerd LA, et al.</strong> Update of AAPM Task Group No. 43 Report: A revised AAPM protocol for brachytherapy dose calculations (TG-43U1). <em>Med. Phys.</em> 2004;31(3):633–674.</li>
         <li><strong>Chiu-Tsao ST, Astrahan MA, Finger PT, et al.</strong> Dosimetry of <sup>125</sup>I and <sup>103</sup>Pd COMS eye plaques for intraocular tumors: Report of Task Group 129 by the AAPM and ABS. <em>Med. Phys.</em> 2012;39(10):6161–6184.</li>
@@ -511,6 +638,7 @@
         <li><strong>Lee YC, et al.</strong> Sensitivity of contributing factors to heterogeneity corrections in dosimetry of ocular brachytherapy using iodine-125 COMS plaques (<code>egs_brachy</code>, IsoAid IAI-125A). <em>J. Contemp. Brachytherapy.</em> 2024; doi:10.5114/jcb.2024.144232.</li>
         <li><strong>Kim Y, et al.</strong> A practical method of estimating medium-heterogeneity corrected dose without a Monte Carlo calculation in ocular brachytherapy using <sup>125</sup>I COMS plaques. <em>Brachytherapy.</em> 2024; doi:10.1016/j.brachy.2024.01.001.</li>
         <li><strong>Astrahan MA, Luxton G, Jozsef G, Liggett PE, Petrovich Z.</strong> Optimization of <sup>125</sup>I ophthalmic plaque brachytherapy (Retinal Polar Diagram &amp; Plaque Simulator geometry). <em>Med. Phys.</em> 1990/1993; <a href="https://www.eyephysics.com/PS/PS5/UserGuide/References/HTML/MP93/MP93.html" target="_blank" rel="noopener noreferrer">Eye Physics Reference ↗</a>.</li>
+        <li><strong>Matrosic C, Kronenberg M, Lam K, Demirci H, Hayman J, Lee C.</strong> Development and clinical implementation of a 3D-printed custom eye plaque (Conformer2022) for post-operative conjunctival melanoma brachytherapy. <em>AAPM Annual Meeting Abstract</em>, Univ. of Michigan, 2023.</li>
       </ol>
     </section>
   </main>
@@ -529,6 +657,7 @@
       COMS_REF_POINTS
     } from './src/physics.js';
     import { EYE_ANATOMY } from './src/eyeModel.js';
+    import { CUSTOM_PLAQUES } from './src/customPlaques.js';
 
     // 1. Source Constants
     const kvItems = [
@@ -697,7 +826,55 @@
       </table>
     `;
 
-    // 5b. COMS Reference Points Table
+    // 5. Custom Plaque: Conformer2022 Live Geometry & 12 STL Seed Coordinates
+    const cDef = CUSTOM_PLAQUES.conformer09;
+    const customKv = [
+      ['Applicator Name', cDef.name],
+      ['Material & Shielding', 'Formlabs BioMed Clear Resin (No Gold Backing)'],
+      ['Outer Dimensions (X × Y)', `${cDef.outerMajorMm.toFixed(2)} × ${cDef.outerMinorMm.toFixed(2)} mm (Elliptical)`],
+      ['Corneal Opening / Thickness', `Ø ${cDef.corneaHoleDiamMm.toFixed(2)} mm · Shell ${cDef.thicknessMm.toFixed(2)} mm`],
+      ['Shell Radii (STL)', `R_in = ${cDef.innerRadiusStlMm.toFixed(3)} mm · R_out = ${cDef.outerRadiusStlMm.toFixed(3)} mm`],
+      ['Seed Ring / Seating Offset', `R_seed = ${cDef.seedRadiusStlMm.toFixed(2)} mm · ΔZ_seat = ${cDef.seatOffsetZMm.toFixed(2)} mm`],
+      ['Active TG-43 Formalism', cDef.defaultModel === 'point' ? '1D Point-Source (2D vectors preserved)' : '2D Line-Source'],
+      ['Default Clinical Protocol', `${cDef.defaultRxDoseGy.toFixed(0)} Gy @ ${cDef.defaultRxDepthMm.toFixed(1)} mm (${cDef.defaultDurationHours.toFixed(0)} hr · 12 seeds)`],
+      ['Suture Holes', `${(cDef.sutureHolesMm || []).length} bilateral holes (±8.75, ±2.35 mm)`]
+    ];
+    document.getElementById('customPlaqueKvGrid').innerHTML = customKv.map(([k, v]) => `
+      <div class="kv-box">
+        <div class="kv-label">${k}</div>
+        <div class="kv-val">${v}</div>
+      </div>
+    `).join('');
+
+    const clockLabels = ['12:00', '1:00', '2:00', '3:00', '4:00', '5:00', '6:00', '7:00', '8:00', '9:00', '10:00', '11:00'];
+    document.getElementById('customSeedTableWrap').innerHTML = `
+      <table>
+        <thead>
+          <tr>
+            <th>Slot #</th>
+            <th>Clock</th>
+            <th>STL Center (x, y, z)</th>
+            <th>Plaque-Local (x, y, z)</th>
+            <th>Active End 1 (Local)</th>
+            <th>Active End 2 (Local)</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${cDef.seeds.map((s, idx) => `
+            <tr>
+              <td><strong>#${s.id}</strong></td>
+              <td>${clockLabels[idx] || '—'}</td>
+              <td>(${s.stlX.toFixed(2)}, ${s.stlY.toFixed(2)}, ${s.stlZ.toFixed(2)})</td>
+              <td><strong>(${s.x.toFixed(2)}, ${s.y.toFixed(2)}, ${s.z.toFixed(2)})</strong></td>
+              <td>(${s.ends[0].x.toFixed(2)}, ${s.ends[0].y.toFixed(2)}, ${s.ends[0].z.toFixed(2)})</td>
+              <td>(${s.ends[1].x.toFixed(2)}, ${s.ends[1].y.toFixed(2)}, ${s.ends[1].z.toFixed(2)})</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    `;
+
+    // 6b. COMS Reference Points Table
     document.getElementById('comsRefWrap').innerHTML = `
       <table>
         <thead><tr><th class="left">COMS Central-Axis Point</th><th>Depth z (mm)</th></tr></thead>

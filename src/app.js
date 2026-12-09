@@ -4,6 +4,7 @@
  */
 
 import { solveComsPlan, getPlaqueSeeds, COMS_REF_POINTS, COMS_RX_POINT_COLOR, PLAQUE_SIZES } from './physics.js';
+import { getCustomPlaqueDef } from './customPlaques.js';
 import {
   EYE_ANATOMY,
   computePlaqueFrame,
@@ -61,6 +62,9 @@ const state = {
   patientMrn: '',
   plaqueId: defaultPlaqueIdPrefix, // Prefilled EPYYYY- (e.g. EP2026-98)
   eye: null,          // null (stand-by) | 'OD' | 'OS'
+  plaqueMode: 'coms', // 'coms' | 'custom'
+  customPlaqueId: 'conformer09',
+  customRxTarget: 'horizontal', // 'horizontal' | 'vertical' | 'ring_avg'
   plaqueSize: null,   // null (stand-by) | 10..22
   isNotched: null,    // null (stand-by) | false | true
   autoAimNotch: false, // Auto-track ONH when Notched plaque is selected; turns off on manual plaque rotation
@@ -127,8 +131,10 @@ function getMissingRequiredFields() {
     if (!(state.tumorLengthMm > 0)) missing.push('Tumor L');
     if (!(state.tumorApexMm > 0)) missing.push('Tumor Height');
   }
-  if (!state.plaqueSize) missing.push('Plaque Diameter');
-  if (state.isNotched === null) missing.push('Plaque Shape');
+  if (state.plaqueMode !== 'custom') {
+    if (!state.plaqueSize) missing.push('Plaque Diameter');
+    if (state.isNotched === null) missing.push('Plaque Shape');
+  }
   if (state.solveMode !== 'dose' && !(state.rxDoseGy > 0)) missing.push('Rx Dose');
   const needsManualDepth = state.noTumorMode ? !state.comsMin5mm : (!state.rxToApex && !state.comsMin5mm);
   if (needsManualDepth && !(state.rxDepthMm > 0)) missing.push('Rx Depth');
@@ -152,8 +158,15 @@ function updateRequiredFieldHighlights() {
   toggle('tumorWidth', !state.noTumorMode && !(state.tumorWidthMm > 0));
   toggle('tumorLength', !state.noTumorMode && !(state.tumorLengthMm > 0));
   toggle('tumorApex', !state.noTumorMode && !(state.tumorApexMm > 0));
-  toggle('plaqueSize', !state.plaqueSize);
-  toggle('plaqueShapeToggle', state.isNotched === null);
+  const isCustom = state.plaqueMode === 'custom';
+  toggle('plaqueSize', !isCustom && !state.plaqueSize);
+  toggle('plaqueShapeToggle', !isCustom && state.isNotched === null);
+  if ($('comsPlaqueControls')) $('comsPlaqueControls').classList.toggle('hidden', isCustom);
+  if ($('customPlaqueControls')) $('customPlaqueControls').classList.toggle('hidden', !isCustom);
+  if ($('datasetToggle')) {
+    $('datasetToggle').style.opacity = isCustom ? '0.45' : '';
+    $('datasetToggle').style.pointerEvents = isCustom ? 'none' : '';
+  }
   toggle('rxDose', state.solveMode !== 'dose' && !(state.rxDoseGy > 0));
   const needsManualDepth = state.noTumorMode ? !state.comsMin5mm : (!state.rxToApex && !state.comsMin5mm);
   toggle('rxDepth', needsManualDepth && !(state.rxDepthMm > 0));
@@ -220,11 +233,18 @@ function renderStandbyState() {
     $('teffReadout').textContent = `Decay-corrected T_eff: ${teff.toFixed(2)} hr (T½ = 59.43 d)`;
   }
 
-  // Top physics badge (optional)
+  // Top physics badge & formalism label
+  const isCustomMode = state.plaqueMode === 'custom';
+  const effModel = isCustomMode ? (getCustomPlaqueDef(state.customPlaqueId).defaultModel || 'point') : state.model;
   const badge = $('physicsBadge');
   if (badge) {
-    badge.textContent = `TG-43U1 ${state.model === 'line' ? 'Line' : 'Point'} · ${state.dataset.toUpperCase()} Coords`;
+    badge.textContent = `TG-43U1 ${effModel === 'line' ? 'Line' : 'Point'} · ${isCustomMode ? 'STL Exact' : state.dataset.toUpperCase()} Coords`;
     badge.classList.remove('het-active');
+  }
+  if ($('physicsFormalismLabel')) {
+    $('physicsFormalismLabel').textContent = effModel === 'point'
+      ? 'AAPM TG-43U1 1D Point-Source'
+      : 'AAPM TG-43U1 2D Line-Source';
   }
 
   // Neutral / partial laterality face
@@ -430,34 +450,36 @@ function recomputeAll(skip3DGrid = false) {
     state.plaqueLimbusArcMm = state.tumorLimbusArcMm;
   }
 
-  // Enforce 10 mm Round-only
-  if (state.plaqueSize === 10 && state.isNotched !== false) {
-    state.isNotched = false;
-    state.autoAimNotch = false;
-    setSegmentedActive('plaqueShapeToggle', 'data-shape', 'round');
-  }
-  $('btnShapeNotched').disabled = state.plaqueSize === 10;
-
-  // Check ON sheath collision (always allow placement to follow tumor or manual right-drag; warn on overlap)
+  // Enforce 10 mm Round-only & ON sheath check (COMS plaques only)
   state.plaqueSheathLimited = false;
-  if (state.eye && state.plaqueSize && state.isNotched !== null) {
-    const clamped = clampPlaqueOutsideOpticNerveSheath({
-      eye: state.eye,
-      clockHour: state.plaqueClockHour,
-      limbusArcMm: state.plaqueLimbusArcMm,
-      plaqueSize: state.plaqueSize,
-      isNotched: state.isNotched,
-      rotationDeg: state.plaqueRotationDeg,
-      autoAimNotch: state.autoAimNotch
-    });
-    if (clamped.clamped) {
-      state.plaqueSheathLimited = true;
+  if (state.plaqueMode !== 'custom') {
+    if (state.plaqueSize === 10 && state.isNotched !== false) {
+      state.isNotched = false;
+      state.autoAimNotch = false;
+      setSegmentedActive('plaqueShapeToggle', 'data-shape', 'round');
     }
-  }
+    $('btnShapeNotched').disabled = state.plaqueSize === 10;
 
-  // Auto-aim Notch -> ON whenever active on a Notched plaque
-  if (state.autoAimNotch && state.isNotched && state.eye) {
-    state.plaqueRotationDeg = computeAimNotchToOnhDeg(state.eye, state.plaqueClockHour, state.plaqueLimbusArcMm);
+    // Check ON sheath collision (always allow placement to follow tumor or manual right-drag; warn on overlap)
+    if (state.eye && state.plaqueSize && state.isNotched !== null) {
+      const clamped = clampPlaqueOutsideOpticNerveSheath({
+        eye: state.eye,
+        clockHour: state.plaqueClockHour,
+        limbusArcMm: state.plaqueLimbusArcMm,
+        plaqueSize: state.plaqueSize,
+        isNotched: state.isNotched,
+        rotationDeg: state.plaqueRotationDeg,
+        autoAimNotch: state.autoAimNotch
+      });
+      if (clamped.clamped) {
+        state.plaqueSheathLimited = true;
+      }
+    }
+
+    // Auto-aim Notch -> ON whenever active on a Notched plaque
+    if (state.autoAimNotch && state.isNotched && state.eye) {
+      state.plaqueRotationDeg = computeAimNotchToOnhDeg(state.eye, state.plaqueClockHour, state.plaqueLimbusArcMm);
+    }
   }
 
   updateRequiredFieldHighlights();
@@ -466,13 +488,19 @@ function recomputeAll(skip3DGrid = false) {
     return;
   }
 
-  // Solve COMS physics
+  // Solve COMS or Custom Conformer physics
+  const effectiveModel = state.plaqueMode === 'custom'
+    ? (getCustomPlaqueDef(state.customPlaqueId).defaultModel || 'point')
+    : state.model;
   const plan = solveComsPlan({
-    plaqueSize: state.plaqueSize,
-    isNotched: state.isNotched,
+    plaqueMode: state.plaqueMode,
+    customPlaqueId: state.customPlaqueId,
+    customRxTarget: state.customRxTarget,
+    plaqueSize: state.plaqueSize || 24,
+    isNotched: state.plaqueMode === 'custom' ? false : state.isNotched,
     dataset: state.dataset,
-    model: state.model,
-    medium: state.medium,
+    model: effectiveModel,
+    medium: state.plaqueMode === 'custom' ? 'tg43' : state.medium,
     disabledIds: state.disabledSeedIds,
     solveMode: state.solveMode,
     rxDoseGy: state.rxDoseGy,
@@ -533,11 +561,18 @@ function recomputeAll(skip3DGrid = false) {
 }
 
 function updateReadouts(plan, subs) {
-  // Top physics badge (optional)
+  // Top physics badge & formalism label
+  const isCustomMode = state.plaqueMode === 'custom';
+  const effModel = isCustomMode ? (getCustomPlaqueDef(state.customPlaqueId).defaultModel || 'point') : state.model;
   const badge = $('physicsBadge');
   if (badge) {
-    badge.textContent = `TG-43U1 ${state.model === 'line' ? 'Line' : 'Point'} · ${state.dataset.toUpperCase()} Coords`;
+    badge.textContent = `TG-43U1 ${effModel === 'line' ? 'Line' : 'Point'} · ${isCustomMode ? 'STL Exact' : state.dataset.toUpperCase()} Coords`;
     badge.classList.remove('het-active');
+  }
+  if ($('physicsFormalismLabel')) {
+    $('physicsFormalismLabel').textContent = effModel === 'point'
+      ? 'AAPM TG-43U1 1D Point-Source'
+      : 'AAPM TG-43U1 2D Line-Source';
   }
 
   // Slider & hint labels + Rotary Clock-Hand Dial
@@ -572,14 +607,21 @@ function updateReadouts(plan, subs) {
   $('implantDayBadge').textContent = dayBadgeFor(state.implantDate);
   $('removalDayBadge').textContent = dayBadgeFor(state.removalDate);
 
-  // Dynamic Rx Depth basis label: (Custom) vs (COMS 5 mm) vs (Apex of Tumor)
-  const rxBasisText = state.noTumorMode
-    ? (state.comsMin5mm ? '(COMS 5 mm)' : '(Custom)')
-    : (state.comsMin5mm && state.tumorApexMm < 5.0)
-      ? '(COMS 5 mm)'
-      : (state.rxToApex || Math.abs(plan.rxDepthMm - state.tumorApexMm) < 0.05)
-        ? '(Apex of Tumor)'
-        : '(Custom)';
+  // Dynamic Rx Depth basis label
+  const isCustomPlan = state.plaqueMode === 'custom';
+  const rxBasisText = isCustomPlan
+    ? (state.customRxTarget === 'vertical'
+        ? '(Under Ring · Vert.)'
+        : state.customRxTarget === 'ring_avg'
+          ? '(Ring 12-Slot Avg)'
+          : '(Under Ring · Horiz.)')
+    : state.noTumorMode
+      ? (state.comsMin5mm ? '(COMS 5 mm)' : '(Custom)')
+      : (state.comsMin5mm && state.tumorApexMm < 5.0)
+        ? '(COMS 5 mm)'
+        : (state.rxToApex || Math.abs(plan.rxDepthMm - state.tumorApexMm) < 0.05)
+          ? '(Apex of Tumor)'
+          : '(Custom)';
   $('rxDepthBasisLabel').textContent = rxBasisText;
 
   // COMS Recommended Plaque Size: smallest standard COMS >= max(W, L) + 4 mm
@@ -645,9 +687,19 @@ function updateReadouts(plan, subs) {
   if ($('faceTagOS')) $('faceTagOS').classList.toggle('active', !isOD);
 
   const note = $('hetCompareNote');
-  note.textContent = `TG-129 Heterogeneity corrected dose (6711-based) @ Rx depth is ${plan.comsPointsHet.rx.toFixed(1)} Gy (${plan.hetVsTg43Pct.toFixed(1)}% vs TG-43U1)`;
-  if ($('pddChartTitle')) {
-    $('pddChartTitle').textContent = 'Central-Axis Depth-Dose (TG-43U1 vs TG-129)';
+  if (isCustomPlan) {
+    const corneaStr = Number.isFinite(plan.customCorneaCenterGy)
+      ? ` · Cornea Axis (${plan.rxDepthMm.toFixed(1)} mm): ${plan.customCorneaCenterGy.toFixed(1)} Gy`
+      : '';
+    note.textContent = `BioMed Clear Resin (No Gold Backing) — Water-Equivalent TG-43U1 (TG-129 HCF N/A)${corneaStr}`;
+    if ($('pddChartTitle')) {
+      $('pddChartTitle').textContent = 'Ring Radial Depth-Dose (TG-43U1 · BioMed Clear Resin)';
+    }
+  } else {
+    note.textContent = `TG-129 Heterogeneity corrected dose (6711-based) @ Rx depth is ${plan.comsPointsHet.rx.toFixed(1)} Gy (${plan.hetVsTg43Pct.toFixed(1)}% vs TG-43U1)`;
+    if ($('pddChartTitle')) {
+      $('pddChartTitle').textContent = 'Central-Axis Depth-Dose (TG-43U1 vs TG-129)';
+    }
   }
 
   // Tab 1: 3D Substructures Table (remains Stand-By until Fundus location is confirmed)
@@ -670,13 +722,19 @@ function updateReadouts(plan, subs) {
     }).join('');
   }
 
-  // Tab 2: COMS Central-Axis Reference Points (matching 3D Substructures color-dot row format)
-  const pts = [
-    ...COMS_REF_POINTS,
-    { id: 'rx', name: `Rx Point (${plan.rxDepthMm.toFixed(1)} mm)`, color: COMS_RX_POINT_COLOR }
-  ];
+  // Tab 2: COMS Central-Axis Reference Points (or Custom Conformer Ring Rx + Cornea Axis)
+  const pts = isCustomPlan
+    ? [
+        { id: 'rx', name: `Ring Rx (${plan.rxPointLocal?.label || plan.rxDepthMm.toFixed(1) + ' mm'})`, color: COMS_RX_POINT_COLOR, doseOverride: plan.comsPoints.rx },
+        { id: 'cornea_axis', name: `Cornea Center (${plan.rxDepthMm.toFixed(1)} mm depth)`, color: '#0284c7', doseOverride: plan.customCorneaCenterGy ?? 0 },
+        ...COMS_REF_POINTS
+      ]
+    : [
+        ...COMS_REF_POINTS,
+        { id: 'rx', name: `Rx Point (${plan.rxDepthMm.toFixed(1)} mm)`, color: COMS_RX_POINT_COLOR }
+      ];
   $('secondCheckBody').innerHTML = pts.map((pt) => {
-    const doseGy = plan.comsPoints[pt.id];
+    const doseGy = pt.doseOverride !== undefined ? pt.doseOverride : plan.comsPoints[pt.id];
     const rateCGyHr = plan.tEffHours > 0 ? (doseGy / plan.tEffHours) * 100.0 : 0;
     const pctRx = plan.rxDoseGy > 0 ? (doseGy / plan.rxDoseGy) * 100.0 : 0;
     const rowStyle = pt.id === 'rx' ? ' style="background:#f0f9ff;font-weight:700;"' : '';
@@ -2589,6 +2647,15 @@ function init() {
     });
   });
 
+  if ($('orbitModeToggle')) {
+    $('orbitModeToggle').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-orbit-mode]');
+      if (!btn) return;
+      $('orbitModeToggle').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === btn));
+      viewport3D.setOrbitMode(btn.dataset.orbitMode);
+    });
+  }
+
   // Maximize / Restore view toggles with outward (expand) vs inward (restore) arrow icons
   const ICON_EXPAND = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2h4v4M14 2l-4.5 4.5M6 14H2v-4M2 14l4.5-4.5"/></svg>';
   const ICON_RESTORE = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6h4M10 6V2M14 2l-4 4M6 10H2M6 10v4M2 14l4-4"/></svg>';
@@ -2659,8 +2726,92 @@ function init() {
     });
   }
 
+  // Custom vs COMS Plaque Mode Toggle
+  if ($('plaqueModeToggle')) {
+    $('plaqueModeToggle').addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn || !btn.dataset.pmode) return;
+      const newMode = btn.dataset.pmode;
+      if (newMode === state.plaqueMode) return;
+      state.plaqueMode = newMode;
+      setSegmentedActive('plaqueModeToggle', 'data-pmode', newMode);
+      state.disabledSeedIds.clear();
+
+      if (newMode === 'custom') {
+        const def = getCustomPlaqueDef(state.customPlaqueId);
+        // Apply 2023 AAPM clinical defaults for UM Conformer 09 (post-op conjunctival melanoma)
+        if (!state.eye) {
+          state.eye = 'OD';
+          setSegmentedActive('eyeToggle', 'data-eye', 'OD');
+        }
+        state.noTumorMode = true;
+        if ($('noTumorMode')) $('noTumorMode').checked = true;
+        state.tumorWidthMm = null;
+        state.tumorLengthMm = null;
+        state.tumorApexMm = null;
+        $('tumorWidth').value = '';
+        $('tumorLength').value = '';
+        $('tumorApex').value = '';
+        state.rxToApex = false;
+        state.comsMin5mm = false;
+        $('rxToApex').checked = false;
+        $('comsMin5mm').checked = false;
+        state.rxDoseGy = def.defaultRxDoseGy;
+        state.rxDepthMm = def.defaultRxDepthMm;
+        state.durationHours = def.defaultDurationHours;
+        $('rxDose').value = def.defaultRxDoseGy.toFixed(1);
+        $('rxDepth').value = def.defaultRxDepthMm.toFixed(1);
+        $('durationHours').value = def.defaultDurationHours.toFixed(1);
+        syncRemovalFromDuration();
+
+        // Seat on Anterior Cornea (+Z pole) & switch Fundus Map to Cornea View
+        const corneaArcMm = Number((-EYE_ANATOMY.limbusThetaDeg * (Math.PI / 180) * EYE_ANATOMY.outerRadiusMm).toFixed(2));
+        state.fundusView = 'anterior';
+        setSegmentedActive('fundusViewToggle', 'data-fview', 'anterior');
+        state.plaqueClockHour = 12.0;
+        state.plaqueLimbusArcMm = corneaArcMm;
+        state.tumorClockHour = 12.0;
+        state.tumorLimbusArcMm = corneaArcMm;
+        state.plaqueRotationDeg = 0;
+        state.tumorPosConfirmed = true;
+        updateSolverInputLocks();
+        recomputeAll(false);
+        if (viewport3D && isPlanReady()) viewport3D.setCameraPreset('anterior');
+      } else {
+        // Return cleanly to COMS Plaque mode
+        state.fundusView = 'posterior';
+        setSegmentedActive('fundusViewToggle', 'data-fview', 'posterior');
+        updateSolverInputLocks();
+        recomputeAll(false);
+        if (viewport3D && isPlanReady()) viewport3D.setCameraPreset('plaque');
+      }
+    });
+  }
+
+  if ($('customPlaqueSelect')) {
+    $('customPlaqueSelect').addEventListener('change', (e) => {
+      state.customPlaqueId = e.target.value || 'conformer09';
+      state.disabledSeedIds.clear();
+      recomputeAll(false);
+    });
+  }
+
+  if ($('customRxTargetToggle')) {
+    $('customRxTargetToggle').addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn || !btn.dataset.rxtarget) return;
+      state.customRxTarget = btn.dataset.rxtarget;
+      setSegmentedActive('customRxTargetToggle', 'data-rxtarget', state.customRxTarget);
+      recomputeAll(false);
+    });
+  }
+
   // Load Example button (Clinical OD Juxtapapillary Melanoma, 16 mm Notched)
   $('loadExampleBtn').addEventListener('click', () => {
+    state.plaqueMode = 'coms';
+    setSegmentedActive('plaqueModeToggle', 'data-pmode', 'coms');
+    state.fundusView = 'posterior';
+    setSegmentedActive('fundusViewToggle', 'data-fview', 'posterior');
     state.patientName = 'Doe, John (Example)';
     state.patientMrn = '100200300';
     state.plaqueId = 'EP2026-01';

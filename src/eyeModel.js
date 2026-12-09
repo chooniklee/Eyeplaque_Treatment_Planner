@@ -191,8 +191,9 @@ export function buildLocalFrameFromNormal(n, originRadiusMm, rotationDeg = 0) {
   // Guard only at the exact optical axis pole (|zz| >= 0.9995, within 1.8 deg of pole)
   // so posterior-pole juxtapapillary plaques never suffer a discontinuous basis flip at ~25.8 mm from Limbus.
   const nearPole = Math.abs(zz) >= 0.9995;
-  const refX = nearPole ? 1 : 0;
-  const refY = 0;
+  const nearAnteriorPole = zz <= -0.9995;
+  const refX = nearPole && !nearAnteriorPole ? 1 : 0;
+  const refY = nearAnteriorPole ? -1 : 0;
   const refZ = nearPole ? 0 : 1;
 
   let xx = refY * zz - refZ * zy;

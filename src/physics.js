@@ -23,6 +23,8 @@
  *      (Solve Activity U/seed | Solve Duration h | Solve Rx Dose Gy)
  */
 
+import { getCustomPlaqueDef, getCustomRxEvaluationPoints } from './customPlaques.js';
+
 export const ISOTOPE_CONSTANTS = {
   name: 'IsoAid Advantage IAI-125A',
   shortName: 'IsoAid IAI-125A',
@@ -405,14 +407,19 @@ export function solveDurationFromEffectiveHours(tEffHours) {
  * canonical plaque-local space (+X = notch side).
  */
 export function getPlaqueSeeds({
+  plaqueMode = 'coms',
+  customPlaqueId = 'conformer09',
   size = 16,
   isNotched = false,
   dataset = 'ps',
   disabledIds = null
 }) {
+  const isCustom = plaqueMode === 'custom';
   const baseMap = dataset === 'tg129' ? TG129_DATA : PS_DATA;
-  const raw = baseMap[size] || baseMap[16];
-  const notchId = (isNotched && NOTCH_REMOVAL_MAP[size]) ? NOTCH_REMOVAL_MAP[size] : null;
+  const raw = isCustom
+    ? getCustomPlaqueDef(customPlaqueId).seeds
+    : (baseMap[size] || baseMap[16]);
+  const notchId = (!isCustom && isNotched && NOTCH_REMOVAL_MAP[size]) ? NOTCH_REMOVAL_MAP[size] : null;
   const disabledSet = disabledIds instanceof Set ? disabledIds : new Set(disabledIds || []);
 
   const allSlots = [];
@@ -546,6 +553,8 @@ function computeLipCollimationTransmission(seed, pxMm, pyMm, pzMm, plaqueSizeMm)
  */
 export class ComsDoseField {
   constructor({
+    plaqueMode = 'coms',
+    customPlaqueId = 'conformer09',
     size = 16,
     isNotched = false,
     dataset = 'ps',
@@ -553,15 +562,21 @@ export class ComsDoseField {
     medium = 'tg43', // 'tg43' (Homogeneous Water) | 'tg129_het' (Heterogeneous COMS Plaque)
     disabledIds = null
   }) {
-    this.size = size;
-    this.isNotched = isNotched;
+    this.plaqueMode = plaqueMode;
+    this.customPlaqueId = customPlaqueId;
+    this.isCustom = plaqueMode === 'custom';
+    this.size = this.isCustom ? 24 : size;
+    this.isNotched = this.isCustom ? false : isNotched;
     this.dataset = dataset;
     this.model = model;
-    this.medium = medium;
+    // BioMed Clear Resin custom plaques have NO gold backing -> always water-equivalent TG-43U1
+    this.medium = this.isCustom ? 'tg43' : medium;
     this.isPoint = model === 'point';
-    this.isHet = medium === 'tg129_het';
+    this.isHet = !this.isCustom && medium === 'tg129_het';
 
     const { allSlots, activeSeeds, notchRemovedId, totalCapacity } = getPlaqueSeeds({
+      plaqueMode,
+      customPlaqueId,
       size,
       isNotched,
       dataset,
@@ -577,7 +592,7 @@ export class ComsDoseField {
    * Exact analytical dose rate (Gy/h per 1 U/seed) at plaque-local point (x, y, z) in mm.
    */
   sampleRateGyPerHPerU(xMm, yMm, zMm, forceMedium = null) {
-    const useHet = forceMedium ? forceMedium === 'tg129_het' : this.isHet;
+    const useHet = this.isCustom ? false : (forceMedium ? forceMedium === 'tg129_het' : this.isHet);
     let sumCGy = 0;
     const hetDepthFactor = useHet ? interpolateTg129HetFactor(zMm) : 1.0;
 
@@ -714,6 +729,9 @@ export const COMS_RX_POINT_COLOR = '#dc2626';
  *     - 'dose'     : Given seedActivityU & durationHours -> solves delivered rxDoseGy (Gy)
  */
 export function solveComsPlan({
+  plaqueMode = 'coms',
+  customPlaqueId = 'conformer09',
+  customRxTarget = 'horizontal',
   plaqueSize = 16,
   isNotched = false,
   dataset = 'ps',
@@ -726,7 +744,10 @@ export function solveComsPlan({
   seedActivityU = 4.0,
   durationHours = 101.0
 }) {
+  const isCustom = plaqueMode === 'custom';
   const doseField = new ComsDoseField({
+    plaqueMode,
+    customPlaqueId,
     size: plaqueSize,
     isNotched,
     dataset,
@@ -735,9 +756,28 @@ export function solveComsPlan({
     disabledIds
   });
 
-  const rateRxPerU = doseField.sampleRateGyPerHPerU(0, 0, rxDepthMm);
-  const rateRxPerUTg43 = doseField.sampleRateGyPerHPerU(0, 0, rxDepthMm, 'tg43');
-  const rateRxPerUHet = doseField.sampleRateGyPerHPerU(0, 0, rxDepthMm, 'tg129_het');
+  let rxPointLocal = { x: 0, y: 0, z: rxDepthMm, label: `Rx (${rxDepthMm.toFixed(1)} mm)` };
+  let customRxInfo = null;
+  let rateRxPerU = 0;
+  let rateRxPerUTg43 = 0;
+  let rateRxPerUHet = 0;
+
+  if (isCustom) {
+    customRxInfo = getCustomRxEvaluationPoints(customPlaqueId, rxDepthMm, customRxTarget);
+    rxPointLocal = customRxInfo.primary;
+    const pts = customRxInfo.points;
+    let sumRate = 0;
+    for (const pt of pts) {
+      sumRate += doseField.sampleRateGyPerHPerU(pt.x, pt.y, pt.z, 'tg43');
+    }
+    rateRxPerU = pts.length > 0 ? sumRate / pts.length : 0;
+    rateRxPerUTg43 = rateRxPerU;
+    rateRxPerUHet = rateRxPerU; // No gold backing -> TG-43U1 water-equivalent
+  } else {
+    rateRxPerU = doseField.sampleRateGyPerHPerU(0, 0, rxDepthMm);
+    rateRxPerUTg43 = doseField.sampleRateGyPerHPerU(0, 0, rxDepthMm, 'tg43');
+    rateRxPerUHet = doseField.sampleRateGyPerHPerU(0, 0, rxDepthMm, 'tg129_het');
+  }
 
   let finalRxDoseGy = rxDoseGy;
   let finalSeedActivityU = seedActivityU;
@@ -796,21 +836,49 @@ export function solveComsPlan({
     : 0;
 
   const seedBreakdownRx = doseField.evaluateSeedBreakdown(
-    0, 0, rxDepthMm, finalSeedActivityU, tEffHours
+    rxPointLocal.x, rxPointLocal.y, rxPointLocal.z, finalSeedActivityU, tEffHours
   );
 
-  // Build 1D PDD curve along central axis z in [0, 22] mm (0.5 mm step)
+  // Build 1D PDD curve along central axis (COMS) or radially inward under the Horizontal Ring (Custom)
   const pddCurve = [];
-  for (let z = 0; z <= 22.001; z += 0.5) {
-    pddCurve.push({
-      zMm: Number(z.toFixed(1)),
-      tg43Gy: doseField.sampleRateGyPerHPerU(0, 0, z, 'tg43') * doseScaleGyPerUnitRate,
-      hetGy: doseField.sampleRateGyPerHPerU(0, 0, z, 'tg129_het') * doseScaleGyPerUnitRate
-    });
+  if (isCustom) {
+    const def = getCustomPlaqueDef(customPlaqueId);
+    const thetaHoriz = Math.asin(Math.min(0.95, 10.55 / def.seedRadiusStlMm));
+    const zOriginLocal = 11.0 - def.seatOffsetZMm;
+    for (let d = 0; d <= 12.001; d += 0.5) {
+      const rP = Math.max(2.0, def.innerRadiusStlMm - d);
+      const px = rP * Math.sin(thetaHoriz);
+      const pz = zOriginLocal - rP * Math.cos(thetaHoriz);
+      const gy = doseField.sampleRateGyPerHPerU(px, 0, pz, 'tg43') * doseScaleGyPerUnitRate;
+      pddCurve.push({ zMm: Number(d.toFixed(1)), tg43Gy: gy, hetGy: gy });
+    }
+  } else {
+    for (let z = 0; z <= 22.001; z += 0.5) {
+      pddCurve.push({
+        zMm: Number(z.toFixed(1)),
+        tg43Gy: doseField.sampleRateGyPerHPerU(0, 0, z, 'tg43') * doseScaleGyPerUnitRate,
+        hetGy: doseField.sampleRateGyPerHPerU(0, 0, z, 'tg129_het') * doseScaleGyPerUnitRate
+      });
+    }
   }
+
+  const customCorneaCenterGy = (isCustom && customRxInfo)
+    ? doseField.sampleRateGyPerHPerU(
+        customRxInfo.corneaCenterPt.x,
+        customRxInfo.corneaCenterPt.y,
+        customRxInfo.corneaCenterPt.z,
+        'tg43'
+      ) * doseScaleGyPerUnitRate
+    : null;
 
   return {
     doseField,
+    plaqueMode,
+    customPlaqueId: isCustom ? customPlaqueId : null,
+    customRxTarget: isCustom ? customRxTarget : null,
+    rxPointLocal,
+    customRxInfo,
+    customCorneaCenterGy,
     solveMode,
     rxDoseGy: finalRxDoseGy,
     rxDepthMm,

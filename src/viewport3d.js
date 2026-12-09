@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { EYE_ANATOMY, clockAndLimbusToNormal, getOpticDiscNormal, buildLocalFrameFromNormal, buildTumorFrameFromNormal, evaluateTumorProfile } from './eyeModel.js';
+import { getCustomPlaqueDef, parseBinarySTL } from './customPlaques.js';
 
 const DEG2RAD = Math.PI / 180;
 
@@ -60,6 +61,7 @@ export class EyeViewport3D {
     this.renderer.setSize(w, h);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.sortObjects = true;
+    this.renderer.autoClear = false;
     container.appendChild(this.renderer.domElement);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -117,9 +119,293 @@ export class EyeViewport3D {
 
     this._lastPlaqueFrame = null;
     this._currentPreset = 'plaque';
+    this.orbitMode = 'smart'; // 'smart' | 'horizontal' | 'vertical' | 'free'
+    this._setupSmartOrbitGuide();
+    this._initOrientationHead();
     this._buildStaticEyeParts('OD');
     this._setupResize();
     this._animate();
+  }
+
+  _clearOrbitAxisLock() {
+    this.controls.minPolarAngle = 0.04;
+    this.controls.maxPolarAngle = Math.PI - 0.04;
+    this.controls.minAzimuthAngle = -Infinity;
+    this.controls.maxAzimuthAngle = Infinity;
+  }
+
+  _lockHorizontal(polarAngle) {
+    const p = Math.max(0.05, Math.min(Math.PI - 0.05, polarAngle));
+    this.controls.minPolarAngle = p;
+    this.controls.maxPolarAngle = p;
+    this.controls.minAzimuthAngle = -Infinity;
+    this.controls.maxAzimuthAngle = Infinity;
+  }
+
+  _lockVertical(azimuthAngle) {
+    this.controls.minPolarAngle = 0.05;
+    this.controls.maxPolarAngle = Math.PI - 0.05;
+    this.controls.minAzimuthAngle = azimuthAngle;
+    this.controls.maxAzimuthAngle = azimuthAngle;
+  }
+
+  setOrbitMode(mode) {
+    if (['smart', 'horizontal', 'vertical', 'free'].includes(mode)) {
+      this.orbitMode = mode;
+      this._clearOrbitAxisLock();
+    }
+  }
+
+  /**
+   * Smart drag-axis lock + live visual guideline overlay on left-drag.
+   * Prevents accidental vertical wobble when spinning horizontally (and vice versa).
+   */
+  _setupSmartOrbitGuide() {
+    const dom = this.renderer.domElement;
+    const stage = this.container.closest('.viewport-stage') || this.container.parentElement;
+    const guideEl = document.getElementById('orbitGuideOverlay');
+    const badgeEl = document.getElementById('orbitAxisBadge');
+
+    let dragging = false;
+    let dragAxis = 'pending'; // 'pending' | 'horizontal' | 'vertical' | 'free'
+    let startX = 0;
+    let startY = 0;
+    let startPolar = Math.PI / 2;
+    let startAzimuth = 0;
+
+    const showGuide = (axis, cx, cy) => {
+      if (guideEl) {
+        if (cx !== undefined && cy !== undefined) {
+          guideEl.style.left = `${cx}px`;
+          guideEl.style.top = `${cy}px`;
+        }
+        guideEl.dataset.axis = axis;
+        guideEl.classList.add('visible');
+      }
+      if (badgeEl) {
+        const label =
+          axis === 'horizontal' ? '↔ Horizontal Spin'
+            : axis === 'vertical' ? '↕ Vertical Tilt'
+              : axis === 'free' ? '⟳ Free 3D Orbit'
+                : 'Drag along ↔ or ↕ guide';
+        badgeEl.textContent = label;
+        badgeEl.classList.add('visible');
+      }
+    };
+
+    const hideGuide = () => {
+      if (guideEl) {
+        guideEl.classList.remove('visible');
+        guideEl.dataset.axis = '';
+      }
+      if (badgeEl) {
+        badgeEl.classList.remove('visible');
+      }
+    };
+
+    dom.addEventListener('pointerdown', (e) => {
+      // Only activate for left-button orbit (right-drag is pan)
+      if (e.button !== 0 || e.ctrlKey || e.metaKey || e.altKey || !this.controls.enabled) {
+        this._clearOrbitAxisLock();
+        hideGuide();
+        return;
+      }
+
+      // Release any coasting lock from the previous drag before sampling current angles
+      this._clearOrbitAxisLock();
+      this.controls.update();
+
+      if (this.orbitMode === 'free') {
+        dragging = false;
+        hideGuide();
+        return;
+      }
+
+      dragging = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      startPolar = this.controls.getPolarAngle();
+      startAzimuth = this.controls.getAzimuthalAngle();
+
+      const rect = stage.getBoundingClientRect();
+      const cx = e.clientX - rect.left;
+      const cy = e.clientY - rect.top;
+
+      if (this.orbitMode === 'horizontal') {
+        dragAxis = 'horizontal';
+        this._lockHorizontal(startPolar);
+        showGuide('horizontal', cx, cy);
+      } else if (this.orbitMode === 'vertical') {
+        dragAxis = 'vertical';
+        this._lockVertical(startAzimuth);
+        showGuide('vertical', cx, cy);
+      } else {
+        dragAxis = 'pending';
+        showGuide('pending', cx, cy);
+      }
+    }, true);
+
+    window.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      if (this.orbitMode !== 'smart') return;
+
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      const dist = Math.hypot(dx, dy);
+
+      if (dragAxis === 'pending' && dist >= 6) {
+        const adx = Math.abs(dx);
+        const ady = Math.abs(dy);
+        if (adx >= ady * 1.55) {
+          dragAxis = 'horizontal';
+          this._lockHorizontal(startPolar);
+          showGuide('horizontal');
+        } else if (ady >= adx * 1.55) {
+          dragAxis = 'vertical';
+          this._lockVertical(startAzimuth);
+          showGuide('vertical');
+        } else {
+          dragAxis = 'free';
+          this._clearOrbitAxisLock();
+          showGuide('free');
+        }
+      } else if (dragAxis === 'horizontal' && !e.shiftKey && Math.abs(dy) >= 48) {
+        dragAxis = 'free';
+        this._clearOrbitAxisLock();
+        showGuide('free');
+      } else if (dragAxis === 'vertical' && !e.shiftKey && Math.abs(dx) >= 48) {
+        dragAxis = 'free';
+        this._clearOrbitAxisLock();
+        showGuide('free');
+      }
+    }, true);
+
+    const endDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      hideGuide();
+    };
+    window.addEventListener('pointerup', endDrag, true);
+    window.addEventListener('pointercancel', endDrag, true);
+
+    dom.addEventListener('wheel', () => {
+      if (!dragging) this._clearOrbitAxisLock();
+    }, { passive: true });
+  }
+
+  /**
+   * Floating 3D anatomical mannequin head in the top-right corner synced to main camera rotation.
+   * Matches eyeModel.js global axes:
+   *   +Z = Anterior (face/nose), -Z = Posterior (back of head)
+   *   +Y = Superior (crown),     -Y = Inferior (chin)
+   *   -X = Patient Right (OD),   +X = Patient Left (OS)
+   */
+  _initOrientationHead() {
+    this.gizmoScene = new THREE.Scene();
+    this.gizmoCamera = new THREE.PerspectiveCamera(32, 1, 0.1, 30);
+    this._gizmoDir = new THREE.Vector3();
+
+    this.gizmoScene.add(new THREE.HemisphereLight(0xf8fafc, 0x334155, 1.05));
+    const gKey = new THREE.DirectionalLight(0xffffff, 0.95);
+    gKey.position.set(4, 6, 7);
+    this.gizmoScene.add(gKey);
+    const gRim = new THREE.DirectionalLight(0x93c5fd, 0.55);
+    gRim.position.set(-5, 2, -6);
+    this.gizmoScene.add(gRim);
+
+    const head = new THREE.Group();
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.48, metalness: 0.04 });
+    const featureMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.50, metalness: 0.04 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.65 });
+
+    const headGeo = new THREE.SphereGeometry(0.95, 40, 32);
+    const pos = headGeo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      let x = pos.getX(i);
+      let y = pos.getY(i);
+      let z = pos.getZ(i);
+      const chinT = y < 0 ? Math.min(1, -y / 0.95) : 0;
+      x *= 0.80 * (1 - 0.26 * chinT * chinT);
+      y *= 1.08;
+      z *= 0.90 * (1 - 0.18 * chinT * chinT);
+      if (y < -0.15 && z > 0) z += 0.05 * chinT;
+      pos.setXYZ(i, x, y, z);
+    }
+    headGeo.computeVertexNormals();
+    head.add(new THREE.Mesh(headGeo, skinMat));
+
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.42, 16), featureMat);
+    nose.position.set(0, -0.06, 0.86);
+    nose.rotation.x = 0.42;
+    nose.scale.set(0.85, 1.0, 0.95);
+    head.add(nose);
+
+    const mouth = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.22, 6, 10), darkMat);
+    mouth.rotation.z = Math.PI / 2;
+    mouth.position.set(0, -0.44, 0.78);
+    head.add(mouth);
+
+    [-1, 1].forEach((side) => {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.20, 16, 12), featureMat);
+      ear.scale.set(0.36, 1.12, 0.68);
+      ear.position.set(side * 0.76, 0.0, -0.04);
+      head.add(ear);
+    });
+
+    [-1, 1].forEach((side) => {
+      const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.20, 6, 10), darkMat);
+      brow.position.set(side * 0.29, 0.30, 0.80);
+      brow.rotation.z = Math.PI / 2 - side * 0.08;
+      brow.rotation.y = side * 0.32;
+      head.add(brow);
+    });
+
+    const pupilMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+    this._gizmoEyes = {};
+
+    [
+      { key: 'OD', x: -0.29, side: -1 },
+      { key: 'OS', x: 0.29, side: 1 }
+    ].forEach(({ key, x, side }) => {
+      const eyeGrp = new THREE.Group();
+      eyeGrp.position.set(x, 0.11, 0.72);
+      eyeGrp.rotation.y = side * 0.22;
+
+      const scleraMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 });
+      eyeGrp.add(new THREE.Mesh(new THREE.SphereGeometry(0.145, 22, 16), scleraMat));
+
+      const irisMat = new THREE.MeshBasicMaterial({ color: 0x64748b });
+      const iris = new THREE.Mesh(new THREE.CircleGeometry(0.086, 24), irisMat);
+      iris.position.set(0, 0, 0.143);
+      eyeGrp.add(iris);
+
+      const pupil = new THREE.Mesh(new THREE.CircleGeometry(0.042, 18), pupilMat);
+      pupil.position.set(0, 0, 0.149);
+      eyeGrp.add(pupil);
+
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0x0284c7 });
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.024, 12, 32), ringMat);
+      ring.position.set(0, 0, 0.132);
+      ring.visible = false;
+      eyeGrp.add(ring);
+
+      head.add(eyeGrp);
+      this._gizmoEyes[key] = { scleraMat, irisMat, ring };
+    });
+
+    this.gizmoScene.add(head);
+    this._updateOrientationHeadEye('OD');
+  }
+
+  _updateOrientationHeadEye(eye) {
+    if (!this._gizmoEyes) return;
+    const activeKey = eye === 'OS' ? 'OS' : 'OD';
+    for (const [key, refs] of Object.entries(this._gizmoEyes)) {
+      const isAct = key === activeKey;
+      refs.scleraMat.color.setHex(isAct ? 0xffffff : 0xdbe3ec);
+      refs.irisMat.color.setHex(isAct ? 0x0284c7 : 0x94a3b8);
+      refs.ring.visible = isAct;
+    }
   }
 
   /**
@@ -181,10 +467,44 @@ export class EyeViewport3D {
     this._resizeObserver.observe(this.container);
   }
 
+  _renderFrame(overrideW = null, overrideH = null) {
+    const w = overrideW || this.container.clientWidth || 640;
+    const h = overrideH || this.container.clientHeight || 480;
+
+    // 1. Main 3D eye viewport
+    this.renderer.setScissorTest(false);
+    this.renderer.setViewport(0, 0, w, h);
+    this.renderer.clear();
+    this.renderer.render(this.scene, this.camera);
+
+    // 2. Top-right floating 3D orientation head synced to main camera rotation
+    if (this.gizmoScene && this.gizmoCamera) {
+      const gizmoSize = Math.min(82, Math.max(54, Math.round(Math.min(w, h) * 0.18)));
+      const pad = 10;
+      const gx = Math.max(0, w - gizmoSize - pad);
+      const gy = Math.max(0, h - gizmoSize - pad); // WebGL origin is bottom-left -> top-right
+
+      this._gizmoDir.copy(this.camera.position).sub(this.controls.target);
+      if (this._gizmoDir.lengthSq() < 1e-6) this._gizmoDir.set(0, 0, 1);
+      else this._gizmoDir.normalize();
+
+      this.gizmoCamera.position.copy(this._gizmoDir).multiplyScalar(4.1);
+      this.gizmoCamera.up.copy(this.camera.up);
+      this.gizmoCamera.lookAt(0, 0, 0);
+
+      this.renderer.setScissorTest(true);
+      this.renderer.setScissor(gx, gy, gizmoSize, gizmoSize);
+      this.renderer.setViewport(gx, gy, gizmoSize, gizmoSize);
+      this.renderer.clearDepth();
+      this.renderer.render(this.gizmoScene, this.gizmoCamera);
+      this.renderer.setScissorTest(false);
+    }
+  }
+
   _animate() {
     this._raf = requestAnimationFrame(() => this._animate());
     this.controls.update();
-    this.renderer.render(this.scene, this.camera);
+    this._renderFrame();
   }
 
   _clearGroup(group, keepSet = null) {
@@ -374,6 +694,7 @@ export class EyeViewport3D {
     if (eye !== this._currentEye) {
       this._buildStaticEyeParts(eye);
     }
+    this._updateOrientationHeadEye(eye);
     this._lastPlaqueFrame = plaqueFrame;
 
     if (noTumorMode || !(tumorWidthMm > 0) || !(tumorLengthMm > 0) || !(tumorApexMm > 0)) {
@@ -462,6 +783,104 @@ export class EyeViewport3D {
   }
 
   /**
+   * Load (with caching) and render a 3D-printed Custom Plaque STL mesh (e.g. BioMed Clear Resin Conformer)
+   * directly in plaque-local coordinates so all 12 seeds sit flush inside the carved STL slots.
+   */
+  _buildCustomPlaqueHardware(customPlaqueId) {
+    if (!this._customStlCache) this._customStlCache = new Map();
+    const def = getCustomPlaqueDef(customPlaqueId);
+    const holder = new THREE.Group();
+    holder.name = 'plaqueHardware';
+    holder.visible = this.layerVisibility.plaque;
+    this.plaqueGroup.add(holder);
+
+    const addMeshFromGeo = (geo) => {
+      // Translucent BioMed Clear Resin (Formlabs biocompatible photopolymer)
+      const resinMat = new THREE.MeshPhysicalMaterial({
+        color: 0xdbeafe,
+        emissive: 0x0369a1,
+        emissiveIntensity: 0.08,
+        roughness: 0.18,
+        metalness: 0.04,
+        clearcoat: 0.85,
+        clearcoatRoughness: 0.12,
+        transparent: true,
+        opacity: 0.54,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const mesh = new THREE.Mesh(geo, resinMat);
+      mesh.renderOrder = 2;
+      holder.add(mesh);
+
+      // Subtle crisp rim/axis guide line through the open corneal center
+      const axisGeo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 0, -2.5),
+        new THREE.Vector3(0, 0, 11.0)
+      ]);
+      const axisMat = new THREE.LineBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0.35 });
+      holder.add(new THREE.Line(axisGeo, axisMat));
+    };
+
+    const cached = this._customStlCache.get(def.stlUrl);
+    if (cached && cached.geo) {
+      addMeshFromGeo(cached.geo);
+      return;
+    }
+
+    // Async fetch & parse compact Binary STL once; attach as soon as ready
+    if (!cached) {
+      const entry = { geo: null, promise: null };
+      const zOriginLocal = 11.0 - def.seatOffsetZMm; // 13.52 mm
+      entry.promise = fetch(def.stlUrl)
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status} loading ${def.stlUrl}`);
+          return res.arrayBuffer();
+        })
+        .then((buf) => {
+          const { positions, normals, triangleCount } = parseBinarySTL(buf);
+          // Map STL (x, y, z) -> plaque-local (x, y, zOriginLocal - z) and flip triangle winding (v1 <-> v2)
+          for (let t = 0; t < triangleCount; t++) {
+            const b = t * 9;
+            // Transform Z
+            positions[b + 2] = zOriginLocal - positions[b + 2];
+            positions[b + 5] = zOriginLocal - positions[b + 5];
+            positions[b + 8] = zOriginLocal - positions[b + 8];
+            normals[b + 2] = -normals[b + 2];
+            normals[b + 5] = -normals[b + 5];
+            normals[b + 8] = -normals[b + 8];
+            // Swap vertex 1 and vertex 2 to preserve outward winding after Z reflection
+            for (let k = 0; k < 3; k++) {
+              const tmpP = positions[b + 3 + k];
+              positions[b + 3 + k] = positions[b + 6 + k];
+              positions[b + 6 + k] = tmpP;
+              const tmpN = normals[b + 3 + k];
+              normals[b + 3 + k] = normals[b + 6 + k];
+              normals[b + 6 + k] = tmpN;
+            }
+          }
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+          geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+          geo.computeBoundingSphere();
+          entry.geo = geo;
+          return geo;
+        })
+        .catch((err) => {
+          console.warn('Failed to load custom STL:', err);
+          return null;
+        });
+      this._customStlCache.set(def.stlUrl, entry);
+    }
+
+    this._customStlCache.get(def.stlUrl).promise.then((geo) => {
+      if (geo && holder.parent === this.plaqueGroup) {
+        addMeshFromGeo(geo);
+      }
+    });
+  }
+
+  /**
    * Build true 3D COMS Gold Alloy Shell (Modulay) + Silastic Carrier + Individual IAI-125A Seeds.
    * Plaque-local origin is Inner Sclera (z = 0); Globe center is at (0, 0, +11.0).
    */
@@ -478,6 +897,10 @@ export class EyeViewport3D {
     this.plaqueGroup.position.set(plaqueFrame.origin.x, plaqueFrame.origin.y, plaqueFrame.origin.z);
     this.plaqueGroup.quaternion.setFromRotationMatrix(m);
 
+    // Custom 3D-Printed Plaque (e.g. BioMed Clear Resin Conformer STL)
+    if (doseField && doseField.isCustom) {
+      this._buildCustomPlaqueHardware(doseField.customPlaqueId);
+    } else {
     const halfDia = plaqueSize * 0.5;
     const wallT = 0.5;     // Official TG-129 Fig. 2 gold alloy thickness (0.5 mm)
     const R_scl = 12.0;    // Outer sclera contact sphere radius
@@ -715,6 +1138,7 @@ export class EyeViewport3D {
     goldGroup.add(new THREE.Line(axisGeo, axisMat));
 
     this.plaqueGroup.add(goldGroup);
+    } // end COMS plaque hardware
 
     // 5. Individual IsoAid IAI-125A Seeds (4.5 mm x 0.8 mm titanium capsules)
     const seedGeo = new THREE.CylinderGeometry(0.4, 0.4, 4.5, 14);
@@ -1032,6 +1456,7 @@ export class EyeViewport3D {
   }
 
   setCameraPreset(preset) {
+    this._clearOrbitAxisLock();
     this._currentPreset = preset;
     this.controls.target.set(0, 0, 0);
     // Fit entire eye (R=12) + COMS plaque (+3 mm) + optic nerve (+7.5 mm) comfortably with margin
@@ -1087,7 +1512,7 @@ export class EyeViewport3D {
       this.camera.position.copy(prevTarget).addScaledVector(dir, tightDist);
       this.camera.lookAt(prevTarget);
 
-      this.renderer.render(this.scene, this.camera);
+      this._renderFrame(targetW, targetH);
       return {
         dataUrl: this.renderer.domElement.toDataURL('image/png'),
         w: targetW,
@@ -1101,7 +1526,7 @@ export class EyeViewport3D {
       this.controls.target.copy(prevTarget);
       this._applyViewOffset(prevW, prevH);
       this.controls.update();
-      this.renderer.render(this.scene, this.camera);
+      this._renderFrame();
     }
   }
 }

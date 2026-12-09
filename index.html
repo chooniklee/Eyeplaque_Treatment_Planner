@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>COMS Eye Plaque Treatment Planning System (Local Browser)</title>
+  <title>Eyeplaque Treatment Planning System (COMS and Custom)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" />
@@ -23,9 +23,9 @@
     <div class="topbar-inner">
       <div class="brand">
         <div>
-          <h1>COMS Eye Plaque Treatment Planning System</h1>
-          <span class="subtitle">Local Browser-Based (No PHI Transmitted) · IsoAid IAI-125A · AAPM TG-43U1 / TG-129</span>
-          <span class="author-line">Developed by Choonik Lee, PhD DABR (Last updated 12/07/2026)</span>
+          <h1>Eyeplaque Treatment Planning System (COMS and Custom)</h1>
+          <span class="subtitle">Local Browser-Based (No PHI Transmitted) · IsoAid IAI-125A · AAPM TG-43U1 / TG-129 · 3D STL Custom</span>
+          <span class="author-line">Developed by Choonik Lee, PhD DABR (Last updated 12/09/2026)</span>
         </div>
       </div>
 
@@ -368,30 +368,70 @@
 
           <div class="subcol-divider"></div>
           <div class="sub-section-title">Plaque Selection</div>
-          <div class="rec-banner" id="plaqueRecBanner">
-            <span id="plaqueRecText">Recommended: ≥ 14 mm</span>
-            <button type="button" class="chip chip-xs" id="btnApplyRecPlaque">Apply</button>
+
+          <div class="form-row" style="margin-bottom:8px;">
+            <div class="segmented segmented-full" id="plaqueModeToggle">
+              <button data-pmode="coms" class="active"
+                      data-tip-title="Standard COMS Eye Plaque"
+                      data-tip-sub="10–22 mm Round &amp; Notched gold-backed COMS plaques (Silastic carrier)">COMS Plaque</button>
+              <button data-pmode="custom"
+                      data-tip-title="Custom 3D-Printed Plaque (Conformer)"
+                      data-tip-sub="Anterior BioMed Clear resin conformer with 14 mm corneal opening &amp; 12 STL seed slots">Custom (Conformer)</button>
+            </div>
           </div>
 
-          <div class="form-grid-2">
-            <div class="form-row" style="margin-bottom:0;">
-              <label for="plaqueSize">Plaque Diameter</label>
-              <select id="plaqueSize" class="field-required-pending">
-                <option value="" selected>— Select Plaque —</option>
-                <option value="10">COMS 10 mm</option>
-                <option value="12">COMS 12 mm</option>
-                <option value="14">COMS 14 mm</option>
-                <option value="16">COMS 16 mm</option>
-                <option value="18">COMS 18 mm</option>
-                <option value="20">COMS 20 mm</option>
-                <option value="22">COMS 22 mm</option>
+          <div id="comsPlaqueControls">
+            <div class="rec-banner" id="plaqueRecBanner">
+              <span id="plaqueRecText">Recommended: ≥ 14 mm</span>
+              <button type="button" class="chip chip-xs" id="btnApplyRecPlaque">Apply</button>
+            </div>
+
+            <div class="form-grid-2">
+              <div class="form-row" style="margin-bottom:0;">
+                <label for="plaqueSize">Plaque Diameter</label>
+                <select id="plaqueSize" class="field-required-pending">
+                  <option value="" selected>— Select Plaque —</option>
+                  <option value="10">COMS 10 mm</option>
+                  <option value="12">COMS 12 mm</option>
+                  <option value="14">COMS 14 mm</option>
+                  <option value="16">COMS 16 mm</option>
+                  <option value="18">COMS 18 mm</option>
+                  <option value="20">COMS 20 mm</option>
+                  <option value="22">COMS 22 mm</option>
+                </select>
+              </div>
+              <div class="form-row" style="margin-bottom:0;">
+                <label>Plaque Shape</label>
+                <div class="segmented segmented-full field-required-pending" id="plaqueShapeToggle">
+                  <button data-shape="round">Round</button>
+                  <button data-shape="notched" id="btnShapeNotched">Notched</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div id="customPlaqueControls" class="hidden">
+            <div class="custom-plaque-badge">
+              <strong>BioMed Clear Resin</strong> · 23.9 × 21.0 mm · 14 mm Corneal Opening · No Gold Backing (TG-43U1)
+            </div>
+            <div class="form-row" style="margin-bottom:7px;">
+              <label for="customPlaqueSelect">Custom Applicator (STL)</label>
+              <select id="customPlaqueSelect">
+                <option value="conformer09" selected>Conformer2022 — 12-Seed Ring (Anterior Conjunctival)</option>
               </select>
             </div>
             <div class="form-row" style="margin-bottom:0;">
-              <label>Plaque Shape</label>
-              <div class="segmented segmented-full field-required-pending" id="plaqueShapeToggle">
-                <button data-shape="round">Round</button>
-                <button data-shape="notched" id="btnShapeNotched">Notched</button>
+              <label>Ring Rx Point Reference <span class="hint">(Depth inward from inner surface)</span></label>
+              <div class="segmented segmented-full" id="customRxTargetToggle">
+                <button data-rxtarget="horizontal" class="active"
+                        data-tip-title="Horizontal Ring Rx (±X)"
+                        data-tip-sub="Rx point at depth inward under the horizontal (major-axis) seed ring">Horiz. (±X)</button>
+                <button data-rxtarget="vertical"
+                        data-tip-title="Vertical Ring Rx (±Y)"
+                        data-tip-sub="Rx point at depth inward under the vertical (minor-axis) seed ring">Vert. (±Y)</button>
+                <button data-rxtarget="ring_avg"
+                        data-tip-title="12-Slot Ring Average Rx"
+                        data-tip-sub="Average TG-43 dose rate across all 12 under-slot Rx points">Ring Avg</button>
               </div>
             </div>
           </div>
@@ -541,7 +581,7 @@
                 </div>
               </div>
               <div class="source-spec-box" style="margin-top:0;">
-                <div class="source-spec-head">Formalism: <strong>AAPM TG-43U1 2D Line-Source</strong></div>
+                <div class="source-spec-head">Formalism: <strong id="physicsFormalismLabel">AAPM TG-43U1 2D Line-Source</strong></div>
                 <div class="source-spec-head">Source: <strong>IsoAid Advantage IAI-125A</strong> (I-125)</div>
                 <div class="source-spec-grid">
                   <div><span>T½</span><strong>59.43 d</strong></div>
@@ -668,9 +708,39 @@
           <button class="chip active" data-cam="plaque">Plaque</button>
           <button class="chip" data-cam="posterior">Posterior</button>
         </div>
+        <div class="viewport-toolbar-right">
+          <div class="segmented orbit-mode-toggle" id="orbitModeToggle"
+               data-tip-title="3D Rotation Mode"
+               data-tip-sub="Smart (auto axis lock) · ↔ Horiz · ↕ Vert · Free 3D">
+            <button type="button" data-orbit-mode="smart" class="active">Smart</button>
+            <button type="button" data-orbit-mode="horizontal" aria-label="Horizontal Orbit Only">↔</button>
+            <button type="button" data-orbit-mode="vertical" aria-label="Vertical Tilt Only">↕</button>
+            <button type="button" data-orbit-mode="free">Free</button>
+          </div>
+        </div>
       </div>
       <div class="viewport-stage">
         <div id="viewport3d" class="viewport-3d"></div>
+        <!-- Interactive drag rotation guideline overlay -->
+        <div class="orbit-guide-overlay" id="orbitGuideOverlay" aria-hidden="true">
+          <svg viewBox="-80 -80 160 160" width="160" height="160">
+            <g class="og-free">
+              <circle cx="0" cy="0" r="46" />
+            </g>
+            <g class="og-h">
+              <line x1="-68" y1="0" x2="68" y2="0" />
+              <polyline points="-60,-5 -68,0 -60,5" />
+              <polyline points="60,-5 68,0 60,5" />
+            </g>
+            <g class="og-v">
+              <line x1="0" y1="-68" x2="0" y2="68" />
+              <polyline points="-5,-60 0,-68 5,-60" />
+              <polyline points="-5,60 0,68 5,60" />
+            </g>
+            <circle class="og-center" cx="0" cy="0" r="3.5" />
+          </svg>
+        </div>
+        <div class="orbit-axis-badge" id="orbitAxisBadge" aria-hidden="true"></div>
         <div class="viewport-standby-overlay" id="viewport3dStandbyOverlay">
           <div class="vp-sb-title" id="viewport3dStandbyTitle">3D Eye &amp; COMS Plaque — Stand-By</div>
           <div class="vp-sb-sub" id="viewport3dStandbySub">Awaiting required clinical inputs</div>
@@ -702,7 +772,7 @@
           <span><i class="dot" style="background:#9333ea"></i>Tumor</span>
           <span><i class="dot" style="background:#eab308"></i>Plaque</span>
         </div>
-        <div class="viewport-hint">Left-drag rotate · Right-drag pan · Wheel zoom</div>
+        <div class="viewport-hint">Left-drag along guide (Smart lock) · Right-drag pan · Wheel zoom</div>
       </div>
     </section>
 
