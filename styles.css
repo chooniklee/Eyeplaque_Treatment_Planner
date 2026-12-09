@@ -32,7 +32,7 @@ html, body {
   overflow-x: clip;
 }
 
-/* Topbar centered to 1200px (scrolls normally so pinned clinical cards maximize vertical viewport) */
+/* Topbar centered to 1080px (scrolls normally so pinned clinical cards maximize vertical viewport) */
 .topbar {
   position: relative;
   z-index: 50;
@@ -42,7 +42,7 @@ html, body {
 }
 
 .topbar-inner {
-  max-width: 1200px;
+  max-width: 1080px;
   margin: 0 auto;
   min-height: 54px;
   padding: 6px 14px;
@@ -164,9 +164,9 @@ html, body {
 .btn-primary { background: var(--accent); border-color: var(--accent-strong); color: #ffffff; }
 .btn-primary:hover { background: var(--accent-strong); }
 
-/* Centered 1200px Single-Column Clinical Sheet */
+/* Centered 1080px Single-Column Clinical Sheet */
 .page-sheet {
-  max-width: 1200px;
+  max-width: 1080px;
   margin: 0 auto;
   padding: 12px 14px 36px;
   display: flex;

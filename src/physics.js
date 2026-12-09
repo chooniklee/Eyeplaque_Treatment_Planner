@@ -763,7 +763,8 @@ export function solveComsPlan({
   let rateRxPerUHet = 0;
 
   if (isCustom) {
-    customRxInfo = getCustomRxEvaluationPoints(customPlaqueId, rxDepthMm, customRxTarget);
+    const activeIds = doseField.activeSeeds.map((s) => s.id);
+    customRxInfo = getCustomRxEvaluationPoints(customPlaqueId, rxDepthMm, customRxTarget, activeIds);
     rxPointLocal = customRxInfo.primary;
     const pts = customRxInfo.points;
     let sumRate = 0;

@@ -405,6 +405,49 @@ export class PlaqueLoaderCanvas {
       ctx.fillText(String(s.displayId), px, py + 0.5);
     }
 
+    // Project Custom Conformer Rx Point(s) onto Plaque Face (shows exact Rx target(s) for full & partial loading)
+    if (isCustom && Array.isArray(params.customRxPoints) && params.customRxPoints.length > 0) {
+      const rxPts = params.customRxPoints;
+      const isSingle = rxPts.length === 1;
+      ctx.save();
+      for (const pt of rxPts) {
+        const rxPx = cx + pt.x * sc;
+        const rxPy = cy - pt.y * sc;
+        // Crisp red target dot with white halo
+        ctx.beginPath();
+        ctx.arc(rxPx, rxPy, isSingle ? 4.8 : 3.6, 0, Math.PI * 2);
+        ctx.fillStyle = COMS_RX_POINT_COLOR;
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        if (isSingle) {
+          // Place "Rx" label radially inward toward cornea center so it never overlaps the seed badge
+          const norm = Math.hypot(pt.x, pt.y) || 1;
+          const lx = rxPx - (pt.x / norm) * 14;
+          const ly = rxPy + (pt.y / norm) * 14;
+          ctx.font = 'bold 10.5px Inter, system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 3.2;
+          ctx.strokeText('Rx', lx, ly);
+          ctx.fillStyle = '#b91c1c';
+          ctx.fillText('Rx', lx, ly);
+        }
+      }
+      if (!isSingle) {
+        // Subtle inline "● Rx (Active Avg)" note just below Cornea Opening diameter
+        ctx.font = '600 9px Inter, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#b91c1c';
+        ctx.fillText(`● Rx (${rxPts.length}-slot avg)`, cx, cy + 19);
+      }
+      ctx.restore();
+    }
+
     // Compact plaque identity badge (top-left corner) + subtle footer caption (omitted in clean PDF export)
     if (!params.forPdf) {
       ctx.save();
@@ -1892,77 +1935,114 @@ export class MeridionalSliceCanvas {
 
     // 9. Topmost Layer: Rx Depth Double-Headed Arrow (↕) & "Rx X.X mm" Label (black with white outline)
     if (isCustomPlaque) {
-      // Custom Conformer Ring Rx Point: radially inward from Conformer inner surface under the seed ring
-      const cDef = getCustomPlaqueDef(doseField.customPlaqueId);
-      const rInS = cDef.innerRadiusStlMm;
-      const vCenter = cDef.seatOffsetZMm;
-      // On Transverse slice (u = +X horizontal, major axis) -> theta ~43.4 deg; on Meridional slice (u = ±Y vertical) -> theta ~36.6 deg
-      const ringRho = isTransverse ? 10.55 : 9.15;
-      const th = Math.asin(Math.min(0.95, ringRho / cDef.seedRadiusStlMm));
-      const uSurf = rInS * Math.sin(th);
-      const vSurf = vCenter + rInS * Math.cos(th);
-      const rRx = Math.max(2.0, rInS - rxDepthMm);
-      const uRx = rRx * Math.sin(th);
-      const vRx = vCenter + rRx * Math.cos(th);
+      // Show Ring Rx point ONLY on the slice plane that contains the selected clock target
+      // (3:00 / 9:00 -> Transverse horizontal slice; 12:00 / 6:00 -> Meridional vertical slice; Active Avg -> both)
+      const rxTarget = params.customRxTarget || '3:00';
+      const isHorizTarget = rxTarget === '3:00' || rxTarget === '9:00' || rxTarget === 'horizontal';
+      const isVertTarget = rxTarget === '12:00' || rxTarget === '6:00' || rxTarget === 'vertical';
+      const isAvgTarget = rxTarget === 'ring_avg';
+      const showOnThisSlice = isAvgTarget || (isTransverse ? isHorizTarget : isVertTarget);
 
-      const x0 = toX(uSurf), y0 = toY(vSurf);
-      const x1 = toX(uRx), y1 = toY(vRx);
-      const dx = x1 - x0, dy = y1 - y0;
-      const dist = Math.hypot(dx, dy) || 1;
-      const ux = dx / dist, uy = dy / dist;
-      const px = -uy, py = ux;
-      const ah = Math.max(3.2, Math.min(5.2, dist * 0.35));
-      const aw = ah * 0.72;
+      if (showOnThisSlice) {
+        const cDef = getCustomPlaqueDef(doseField.customPlaqueId);
+        const rInS = cDef.innerRadiusStlMm;
+        const vCenter = cDef.seatOffsetZMm;
+        const ringRho = isTransverse ? 10.55 : 9.15;
+        const th = Math.asin(Math.min(0.95, ringRho / cDef.seedRadiusStlMm));
 
-      const drawRadArrow = () => {
-        ctx.beginPath();
-        ctx.moveTo(x0, y0);
-        ctx.lineTo(x1, y1);
-        if (dist >= 6) {
-          ctx.moveTo(x0 + ux * ah + px * aw, y0 + uy * ah + py * aw);
-          ctx.lineTo(x0, y0);
-          ctx.lineTo(x0 + ux * ah - px * aw, y0 + uy * ah - py * aw);
-          ctx.moveTo(x1 - ux * ah + px * aw, y1 - uy * ah + py * aw);
-          ctx.lineTo(x1, y1);
-          ctx.lineTo(x1 - ux * ah - px * aw, y1 - uy * ah - py * aw);
+        const rxSlotIdSet = new Set(
+          (Array.isArray(params.customRxPoints) && params.customRxPoints.length > 0)
+            ? params.customRxPoints.map((p) => p.slotId).filter(Boolean)
+            : (doseField.activeSeeds || []).map((s) => s.id)
+        );
+        const xDot = plaqueFrame.xAxis.x * uAxis.x + plaqueFrame.xAxis.y * uAxis.y + plaqueFrame.xAxis.z * uAxis.z;
+        const yDot = plaqueFrame.yAxis.x * uAxis.x + plaqueFrame.yAxis.y * uAxis.y + plaqueFrame.yAxis.z * uAxis.z;
+        const posSgn = isTransverse ? (xDot >= 0 ? 1 : -1) : (yDot >= 0 ? 1 : -1);
+
+        // Determine which side(s) of this slice should display an Rx marker
+        // Slot #4 = 3:00 (+X), Slot #10 = 9:00 (-X); Slot #1 = 12:00 (+Y), Slot #7 = 6:00 (-Y)
+        const sidesToDraw = [];
+        if (isAvgTarget) {
+          const posActive = isTransverse ? rxSlotIdSet.has(4) : rxSlotIdSet.has(1);
+          const negActive = isTransverse ? rxSlotIdSet.has(10) : rxSlotIdSet.has(7);
+          if (posActive) sidesToDraw.push({ sgnU: posSgn, withLabel: true });
+          if (negActive) sidesToDraw.push({ sgnU: -posSgn, withLabel: !posActive });
+        } else {
+          const sgnU = isTransverse
+            ? (rxTarget === '9:00' ? -posSgn : posSgn)
+            : (rxTarget === '6:00' ? -posSgn : posSgn);
+          sidesToDraw.push({ sgnU, withLabel: true });
         }
-      };
 
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 4.2;
-      drawRadArrow();
-      ctx.stroke();
-      ctx.strokeStyle = '#000000';
-      ctx.lineWidth = 1.65;
-      drawRadArrow();
-      ctx.stroke();
+        for (const side of sidesToDraw) {
+          const sgnU = side.sgnU;
+          const uSurf = sgnU * rInS * Math.sin(th);
+          const vSurf = vCenter + rInS * Math.cos(th);
+          const rRx = Math.max(2.0, rInS - rxDepthMm);
+          const uRx = sgnU * rRx * Math.sin(th);
+          const vRx = vCenter + rRx * Math.cos(th);
 
-      // Red Rx target dot
-      ctx.beginPath();
-      ctx.arc(x1, y1, 4.4, 0, Math.PI * 2);
-      ctx.fillStyle = COMS_RX_POINT_COLOR;
-      ctx.fill();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
+          const x0 = toX(uSurf), y0 = toY(vSurf);
+          const x1 = toX(uRx), y1 = toY(vRx);
+          const dx = x1 - x0, dy = y1 - y0;
+          const dist = Math.hypot(dx, dy) || 1;
+          const ux = dx / dist, uy = dy / dist;
+          const px = -uy, py = ux;
+          const ah = Math.max(3.2, Math.min(5.2, dist * 0.35));
+          const aw = ah * 0.72;
 
-      // Crisp black label with white halo
-      const rxLabel = `Rx ${rxDepthMm.toFixed(1)} mm`;
-      const lx = x1 - 7;
-      const ly = y1 + 11;
-      ctx.font = 'bold 11px system-ui, sans-serif';
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'middle';
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 3.6;
-      ctx.miterLimit = 2;
-      ctx.strokeText(rxLabel, lx, ly);
-      ctx.fillStyle = '#000000';
-      ctx.fillText(rxLabel, lx, ly);
-      ctx.restore();
+          const drawRadArrow = () => {
+            ctx.beginPath();
+            ctx.moveTo(x0, y0);
+            ctx.lineTo(x1, y1);
+            if (dist >= 6) {
+              ctx.moveTo(x0 + ux * ah + px * aw, y0 + uy * ah + py * aw);
+              ctx.lineTo(x0, y0);
+              ctx.lineTo(x0 + ux * ah - px * aw, y0 + uy * ah - py * aw);
+              ctx.moveTo(x1 - ux * ah + px * aw, y1 - uy * ah + py * aw);
+              ctx.lineTo(x1, y1);
+              ctx.lineTo(x1 - ux * ah - px * aw, y1 - uy * ah - py * aw);
+            }
+          };
+
+          ctx.save();
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 4.2;
+          drawRadArrow();
+          ctx.stroke();
+          ctx.strokeStyle = '#000000';
+          ctx.lineWidth = 1.65;
+          drawRadArrow();
+          ctx.stroke();
+
+          // Red Rx target dot
+          ctx.beginPath();
+          ctx.arc(x1, y1, 4.4, 0, Math.PI * 2);
+          ctx.fillStyle = COMS_RX_POINT_COLOR;
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+
+          if (side.withLabel) {
+            const rxLabel = `Rx ${rxDepthMm.toFixed(1)} mm`;
+            const lx = sgnU >= 0 ? x1 - 7 : x1 + 7;
+            const ly = y1 + 11;
+            ctx.font = 'bold 11px system-ui, sans-serif';
+            ctx.textAlign = sgnU >= 0 ? 'right' : 'left';
+            ctx.textBaseline = 'middle';
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 3.6;
+            ctx.miterLimit = 2;
+            ctx.strokeText(rxLabel, lx, ly);
+            ctx.fillStyle = '#000000';
+            ctx.fillText(rxLabel, lx, ly);
+          }
+          ctx.restore();
+        }
+      }
     } else {
       const xAxisPx = toX(0);
       const yScl = toY(R_in);

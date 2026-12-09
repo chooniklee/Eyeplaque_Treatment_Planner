@@ -64,7 +64,7 @@ const state = {
   eye: null,          // null (stand-by) | 'OD' | 'OS'
   plaqueMode: 'coms', // 'coms' | 'custom'
   customPlaqueId: 'conformer09',
-  customRxTarget: 'horizontal', // 'horizontal' | 'vertical' | 'ring_avg'
+  customRxTarget: '3:00', // '3:00' | '12:00' | '9:00' | '6:00' | 'ring_avg'
   plaqueSize: null,   // null (stand-by) | 10..22
   isNotched: null,    // null (stand-by) | false | true
   autoAimNotch: false, // Auto-track ONH when Notched plaque is selected; turns off on manual plaque rotation
@@ -246,6 +246,20 @@ function renderStandbyState() {
       ? 'AAPM TG-43U1 1D Point-Source'
       : 'AAPM TG-43U1 2D Line-Source';
   }
+
+  // Sync Plaque Legend labels & swatch color (COMS gold vs Custom BioMed Clear Resin sky-blue)
+  const customShort = isCustomMode ? getCustomPlaqueDef(state.customPlaqueId).shortName : 'COMS Plaque';
+  if ($('layerPlaqueLabel')) $('layerPlaqueLabel').textContent = customShort;
+  if ($('legendPlaqueLabel')) $('legendPlaqueLabel').textContent = isCustomMode ? customShort : 'Plaque';
+  for (const dotId of ['layerPlaqueDot', 'legendPlaqueDot']) {
+    const dot = $(dotId);
+    if (!dot) continue;
+    dot.style.background = isCustomMode ? '#7dd3fc' : '#eab308';
+    dot.style.boxShadow = isCustomMode ? 'inset 0 0 0 1px #0284c7' : '';
+  }
+  if ($('toggleComsPtsBtn')) $('toggleComsPtsBtn').textContent = isCustomMode ? 'Ref Pts' : 'COMS Pts';
+  if ($('tabSecondCheckBtn')) $('tabSecondCheckBtn').textContent = isCustomMode ? 'Reference Dose Points' : 'COMS Central Axis Points';
+  if ($('secondCheckPointColHdr')) $('secondCheckPointColHdr').textContent = isCustomMode ? 'Reference Point' : 'COMS Point';
 
   // Neutral / partial laterality face
   const isOD = state.eye === 'OD';
@@ -575,6 +589,20 @@ function updateReadouts(plan, subs) {
       : 'AAPM TG-43U1 2D Line-Source';
   }
 
+  // Sync Plaque Legend labels & swatch color (COMS gold vs Custom BioMed Clear Resin sky-blue)
+  const customShort = isCustomMode ? getCustomPlaqueDef(state.customPlaqueId).shortName : 'COMS Plaque';
+  if ($('layerPlaqueLabel')) $('layerPlaqueLabel').textContent = customShort;
+  if ($('legendPlaqueLabel')) $('legendPlaqueLabel').textContent = isCustomMode ? customShort : 'Plaque';
+  for (const dotId of ['layerPlaqueDot', 'legendPlaqueDot']) {
+    const dot = $(dotId);
+    if (!dot) continue;
+    dot.style.background = isCustomMode ? '#7dd3fc' : '#eab308';
+    dot.style.boxShadow = isCustomMode ? 'inset 0 0 0 1px #0284c7' : '';
+  }
+  if ($('toggleComsPtsBtn')) $('toggleComsPtsBtn').textContent = isCustomMode ? 'Ref Pts' : 'COMS Pts';
+  if ($('tabSecondCheckBtn')) $('tabSecondCheckBtn').textContent = isCustomMode ? 'Reference Dose Points' : 'COMS Central Axis Points';
+  if ($('secondCheckPointColHdr')) $('secondCheckPointColHdr').textContent = isCustomMode ? 'Reference Point' : 'COMS Point';
+
   // Slider & hint labels + Rotary Clock-Hand Dial
   $('seedCountLabel').textContent = `Active Seeds: ${plan.activeCount}/${plan.totalCapacity}`;
   if ($('skActiveSeedsVal')) $('skActiveSeedsVal').textContent = `${plan.activeCount}/${plan.totalCapacity}`;
@@ -610,11 +638,9 @@ function updateReadouts(plan, subs) {
   // Dynamic Rx Depth basis label
   const isCustomPlan = state.plaqueMode === 'custom';
   const rxBasisText = isCustomPlan
-    ? (state.customRxTarget === 'vertical'
-        ? '(Under Ring · Vert.)'
-        : state.customRxTarget === 'ring_avg'
-          ? '(Ring 12-Slot Avg)'
-          : '(Under Ring · Horiz.)')
+    ? (state.customRxTarget === 'ring_avg'
+        ? '(Active-Slot Avg)'
+        : `(Under Ring · ${state.customRxTarget})`)
     : state.noTumorMode
       ? (state.comsMin5mm ? '(COMS 5 mm)' : '(Custom)')
       : (state.comsMin5mm && state.tumorApexMm < 5.0)
@@ -725,7 +751,7 @@ function updateReadouts(plan, subs) {
   // Tab 2: COMS Central-Axis Reference Points (or Custom Conformer Ring Rx + Cornea Axis)
   const pts = isCustomPlan
     ? [
-        { id: 'rx', name: `Ring Rx (${plan.rxPointLocal?.label || plan.rxDepthMm.toFixed(1) + ' mm'})`, color: COMS_RX_POINT_COLOR, doseOverride: plan.comsPoints.rx },
+        { id: 'rx', name: `Ring Rx (${plan.rxPointLocal?.label || state.customRxTarget + ', ' + plan.rxDepthMm.toFixed(1) + ' mm'})`, color: COMS_RX_POINT_COLOR, doseOverride: plan.comsPoints.rx },
         { id: 'cornea_axis', name: `Cornea Center (${plan.rxDepthMm.toFixed(1)} mm depth)`, color: '#0284c7', doseOverride: plan.customCorneaCenterGy ?? 0 },
         ...COMS_REF_POINTS
       ]
@@ -814,7 +840,8 @@ function render2DCanvases() {
     isNotched: state.isNotched,
     doseField: lastPlan.doseField,
     dataset: state.dataset,
-    rotationDeg: state.plaqueRotationDeg
+    rotationDeg: state.plaqueRotationDeg,
+    customRxPoints: lastPlan.customRxInfo?.points || null
   });
 
   fundusMap.render({
@@ -865,7 +892,8 @@ function render2DCanvases() {
         ...COMS_REF_POINTS,
         { id: 'rx', shortName: `Rx Point (${lastPlan.rxDepthMm.toFixed(1)} mm)`, color: COMS_RX_POINT_COLOR }
       ];
-      sharedLeg.innerHTML = `<div class="leg-title">COMS Axis</div>` + legPts.map((pt) =>
+      const legTitle = state.plaqueMode === 'custom' ? 'Ref Points' : 'COMS Axis';
+      sharedLeg.innerHTML = `<div class="leg-title">${legTitle}</div>` + legPts.map((pt) =>
         `<div class="leg-row${pt.id === 'rx' ? ' is-rx' : ''}"><i class="leg-dot" style="background:${pt.color}"></i><span>${pt.shortName}</span></div>`
       ).join('');
       sharedLeg.classList.remove('hidden');
@@ -877,6 +905,8 @@ function render2DCanvases() {
   const commonSliceParams = {
     eye: state.eye,
     noTumorMode: state.noTumorMode,
+    customRxTarget: state.customRxTarget,
+    customRxPoints: lastPlan.customRxInfo?.points || null,
     tumorShape: state.tumorShape,
     plaqueSize: state.plaqueSize,
     plaqueFrame: lastPlaqueFrame,
@@ -1900,8 +1930,35 @@ function setSegmentedActive(containerId, attr, val) {
 function init() {
   viewport3D = new EyeViewport3D($('viewport3d'));
   plaqueLoader = new PlaqueLoaderCanvas($('plaqueLoaderCanvas'), (seedId) => {
-    if (state.disabledSeedIds.has(seedId)) state.disabledSeedIds.delete(seedId);
-    else state.disabledSeedIds.add(seedId);
+    if (state.disabledSeedIds.has(seedId)) {
+      state.disabledSeedIds.delete(seedId);
+    } else {
+      // Enforce minimum 3 active seeds for Custom Conformer partial loading
+      if (state.plaqueMode === 'custom') {
+        const totalCap = getCustomPlaqueDef(state.customPlaqueId).seeds.length;
+        const remainingActive = totalCap - state.disabledSeedIds.size - 1;
+        if (remainingActive < 3) return;
+      }
+      state.disabledSeedIds.add(seedId);
+    }
+
+    // Smart auto-aim of cardinal Ring Rx Target (3:00 / 12:00 / 9:00 / 6:00) toward the active-seed cluster
+    if (state.plaqueMode === 'custom' && state.customRxTarget !== 'ring_avg') {
+      const allSeeds = getCustomPlaqueDef(state.customPlaqueId).seeds;
+      const active = allSeeds.filter((s) => !state.disabledSeedIds.has(s.id));
+      if (active.length > 0 && active.length < allSeeds.length) {
+        let sx = 0, sy = 0;
+        for (const s of active) { sx += s.x; sy += s.y; }
+        if (Math.hypot(sx, sy) > 1.0) {
+          const autoTarget = Math.abs(sx) >= Math.abs(sy)
+            ? (sx >= 0 ? '3:00' : '9:00')
+            : (sy >= 0 ? '12:00' : '6:00');
+          state.customRxTarget = autoTarget;
+          setSegmentedActive('customRxTargetToggle', 'data-rxtarget', autoTarget);
+        }
+      }
+    }
+
     recomputeAll(false);
   });
   fundusMap = new FundusMapCanvas($('fundusCanvas'), ({ clockHour, limbusArcMm, button }) => {

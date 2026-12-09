@@ -104,7 +104,7 @@ export const CUSTOM_PLAQUES = {
     defaultRxDoseGy: 50.0,
     defaultRxDepthMm: 2.0,
     defaultDurationHours: 168.0,
-    defaultRxTarget: 'horizontal', // 'horizontal' | 'vertical' | 'ring_avg'
+    defaultRxTarget: '3:00', // '3:00' | '12:00' | '9:00' | '6:00' | 'ring_avg'
     // 4 bilateral suture holes (two at 3:00 upper/lower, two at 9:00 upper/lower) matching EyeplaqueConformer09.stl
     sutureHolesMm: [
       { x:  8.75, y:  2.35 },
@@ -128,7 +128,7 @@ export function getCustomPlaqueDef(customPlaqueId = 'conformer09') {
  *   - points: Array of { x, y, z, label } in plaque-local mm
  *   - primary: Representative single { x, y, z, label } for 2D/3D marker & seed breakdown
  */
-export function getCustomRxEvaluationPoints(customPlaqueId, rxDepthMm = 2.0, rxTarget = 'horizontal') {
+export function getCustomRxEvaluationPoints(customPlaqueId, rxDepthMm = 2.0, rxTarget = '3:00', activeSeedIds = null) {
   const def = getCustomPlaqueDef(customPlaqueId);
   const rInner = def.innerRadiusStlMm;
   const rTarget = Math.max(2.0, rInner - rxDepthMm);
@@ -152,49 +152,66 @@ export function getCustomRxEvaluationPoints(customPlaqueId, rxDepthMm = 2.0, rxT
   // Vertical minor axis (±Y, x = 0): ring sits at rho ~9.15 mm on R_seed = 15.34 -> theta ~36.6 deg
   const thetaVert = Math.asin(Math.min(0.95, 9.15 / def.seedRadiusStlMm));
 
-  const horizPos = makePt(thetaHoriz, 0, `Ring Horiz. (+X, ${rxDepthMm.toFixed(1)} mm)`);
-  const horizNeg = makePt(thetaHoriz, Math.PI, `Ring Horiz. (-X, ${rxDepthMm.toFixed(1)} mm)`);
-  const vertPos = makePt(thetaVert, Math.PI * 0.5, `Ring Vert. (+Y, ${rxDepthMm.toFixed(1)} mm)`);
-  const vertNeg = makePt(thetaVert, -Math.PI * 0.5, `Ring Vert. (-Y, ${rxDepthMm.toFixed(1)} mm)`);
+  const pt3  = makePt(thetaHoriz, 0,             `3:00 (+X), ${rxDepthMm.toFixed(1)} mm`);
+  const pt9  = makePt(thetaHoriz, Math.PI,       `9:00 (−X), ${rxDepthMm.toFixed(1)} mm`);
+  const pt12 = makePt(thetaVert,  Math.PI * 0.5, `12:00 (+Y), ${rxDepthMm.toFixed(1)} mm`);
+  const pt6  = makePt(thetaVert, -Math.PI * 0.5, `6:00 (−Y), ${rxDepthMm.toFixed(1)} mm`);
+  const corneaCenterPt = { x: 0, y: 0, z: Number((zOriginLocal - rTarget).toFixed(3)), label: 'Cornea Axis' };
 
-  if (rxTarget === 'vertical') {
-    return {
-      points: [vertPos],
-      primary: vertPos,
-      horizPt: horizPos,
-      vertPt: vertPos,
-      corneaCenterPt: { x: 0, y: 0, z: Number((zOriginLocal - rTarget).toFixed(3)), label: 'Cornea Axis' }
-    };
+  if (rxTarget === '9:00') {
+    return { points: [pt9], primary: pt9, horizPt: pt9, vertPt: pt12, corneaCenterPt };
   }
-
+  if (rxTarget === '12:00' || rxTarget === 'vertical') {
+    return { points: [pt12], primary: pt12, horizPt: pt3, vertPt: pt12, corneaCenterPt };
+  }
+  if (rxTarget === '6:00') {
+    return { points: [pt6], primary: pt6, horizPt: pt3, vertPt: pt6, corneaCenterPt };
+  }
   if (rxTarget === 'ring_avg') {
-    const ringPts = def.seeds.map((s) => {
+    const activeSet = activeSeedIds ? new Set(activeSeedIds) : null;
+    const totalN = def.seeds.length;
+    const activeSeeds = (activeSet && activeSet.size > 0)
+      ? def.seeds.filter((s) => activeSet.has(s.id))
+      : def.seeds;
+
+    // For partial loading (< full ring), exclude the boundary/edge active slots that lack an active neighbor
+    // on either side so edge dose drop-off does not artificially inflate seed S_K.
+    let chosenSeeds = activeSeeds;
+    let isInteriorFiltered = false;
+    if (activeSet && activeSeeds.length < totalN && activeSeeds.length >= 3) {
+      const interior = activeSeeds.filter((s) => {
+        const cwId = (s.id % totalN) + 1;
+        const ccwId = ((s.id - 2 + totalN) % totalN) + 1;
+        return activeSet.has(cwId) && activeSet.has(ccwId);
+      });
+      if (interior.length > 0) {
+        chosenSeeds = interior;
+        isInteriorFiltered = true;
+      }
+    }
+
+    const ringPts = chosenSeeds.map((s) => {
       const rSeed = Math.hypot(s.stlX, s.stlY, s.stlZ) || def.seedRadiusStlMm;
       const scale = rTarget / rSeed;
       return {
+        slotId: s.id,
         x: Number((s.stlX * scale).toFixed(3)),
         y: Number((s.stlY * scale).toFixed(3)),
         z: Number((zOriginLocal - s.stlZ * scale).toFixed(3)),
         label: `Under Slot #${s.id}`
       };
     });
-    return {
-      points: ringPts,
-      primary: horizPos,
-      horizPt: horizPos,
-      vertPt: vertPos,
-      corneaCenterPt: { x: 0, y: 0, z: Number((zOriginLocal - rTarget).toFixed(3)), label: 'Cornea Axis' }
+    const avgPrimary = {
+      ...(ringPts[0] || pt3),
+      label: isInteriorFiltered
+        ? `Active Avg (${ringPts.length} interior), ${rxDepthMm.toFixed(1)} mm`
+        : `Active Avg (${ringPts.length} slots), ${rxDepthMm.toFixed(1)} mm`
     };
+    return { points: ringPts, primary: avgPrimary, horizPt: pt3, vertPt: pt12, corneaCenterPt };
   }
 
-  // Default: 'horizontal' (+X major-axis ring point, visible on Horizontal 2D cross-section)
-  return {
-    points: [horizPos],
-    primary: horizPos,
-    horizPt: horizPos,
-    vertPt: vertPos,
-    corneaCenterPt: { x: 0, y: 0, z: Number((zOriginLocal - rTarget).toFixed(3)), label: 'Cornea Axis' }
-  };
+  // Default: '3:00' (+X major-axis ring point, clinical standard)
+  return { points: [pt3], primary: pt3, horizPt: pt3, vertPt: pt12, corneaCenterPt };
 }
 
 /**

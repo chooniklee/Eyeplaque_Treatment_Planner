@@ -421,17 +421,23 @@
               </select>
             </div>
             <div class="form-row" style="margin-bottom:0;">
-              <label>Ring Rx Point Reference <span class="hint">(Depth inward from inner surface)</span></label>
+              <label>Ring Rx Point Reference <span class="hint">(Supports partial loading)</span></label>
               <div class="segmented segmented-full" id="customRxTargetToggle">
-                <button data-rxtarget="horizontal" class="active"
-                        data-tip-title="Horizontal Ring Rx (±X)"
-                        data-tip-sub="Rx point at depth inward under the horizontal (major-axis) seed ring">Horiz. (±X)</button>
-                <button data-rxtarget="vertical"
-                        data-tip-title="Vertical Ring Rx (±Y)"
-                        data-tip-sub="Rx point at depth inward under the vertical (minor-axis) seed ring">Vert. (±Y)</button>
+                <button data-rxtarget="3:00" class="active"
+                        data-tip-title="3:00 Ring Rx (+X, Default)"
+                        data-tip-sub="Rx depth inward under 3:00 (+X) seed slot">3:00</button>
+                <button data-rxtarget="12:00"
+                        data-tip-title="12:00 Ring Rx (+Y, Superior)"
+                        data-tip-sub="Rx depth inward under 12:00 (+Y) seed slot">12:00</button>
+                <button data-rxtarget="9:00"
+                        data-tip-title="9:00 Ring Rx (−X)"
+                        data-tip-sub="Rx depth inward under 9:00 (−X) seed slot">9:00</button>
+                <button data-rxtarget="6:00"
+                        data-tip-title="6:00 Ring Rx (−Y, Inferior)"
+                        data-tip-sub="Rx depth inward under 6:00 (−Y) seed slot">6:00</button>
                 <button data-rxtarget="ring_avg"
-                        data-tip-title="12-Slot Ring Average Rx"
-                        data-tip-sub="Average TG-43 dose rate across all 12 under-slot Rx points">Ring Avg</button>
+                        data-tip-title="Active-Seed Ring Average Rx"
+                        data-tip-sub="Average TG-43 dose rate across all currently loaded (active) seed slots">Active Avg</button>
               </div>
             </div>
           </div>
@@ -758,7 +764,7 @@
           <div class="layer-divider"></div>
           <div class="layer-group-title">Target &amp; Dose</div>
           <label><input type="checkbox" data-layer="tumor" checked /><i class="ldot" style="background:#9333ea"></i>Tumor</label>
-          <label><input type="checkbox" data-layer="plaque" checked /><i class="ldot" style="background:#eab308"></i>COMS Plaque</label>
+          <label><input type="checkbox" data-layer="plaque" checked /><i class="ldot" id="layerPlaqueDot" style="background:#eab308"></i><span id="layerPlaqueLabel">COMS Plaque</span></label>
           <label><input type="checkbox" data-layer="seeds" checked /><i class="ldot" style="background:#0ea5e9"></i>I-125 Seeds</label>
           <label><input type="checkbox" data-layer="dosePlaneMer" checked /><i class="ldot" style="background:#dc2626"></i>Isodose (Mer.)</label>
           <label><input type="checkbox" data-layer="dosePlaneTrans" /><i class="ldot" style="background:#0284c7"></i>Isodose (Trans.)</label>
@@ -770,7 +776,7 @@
           <span><i class="dot" style="background:#16a34a"></i>25% Rx</span>
           <span><i class="dot" style="background:#0284c7"></i>10% Rx</span>
           <span><i class="dot" style="background:#9333ea"></i>Tumor</span>
-          <span><i class="dot" style="background:#eab308"></i>Plaque</span>
+          <span><i class="dot" id="legendPlaqueDot" style="background:#eab308"></i><span id="legendPlaqueLabel">Plaque</span></span>
         </div>
         <div class="viewport-hint">Left-drag along guide (Smart lock) · Right-drag pan · Wheel zoom</div>
       </div>
@@ -779,7 +785,7 @@
     <!-- Tabbed Clinical Dosimetry Tables -->
     <section class="card">
       <div class="tab-bar" id="rightPanelTabs">
-        <button class="tab-btn active" data-rtab="secondcheck">COMS Central Axis Points</button>
+        <button class="tab-btn active" id="tabSecondCheckBtn" data-rtab="secondcheck">COMS Central Axis Points</button>
         <button class="tab-btn" data-rtab="substructures">3D Substructures</button>
         <button class="tab-btn" data-rtab="seedtable">TG-43U1 Parameters</button>
       </div>
@@ -789,7 +795,7 @@
         <table class="dose-table">
           <thead>
             <tr>
-              <th>COMS Point <span class="hint" style="font-weight:500;">(0 mm = Inner Sclera)</span></th>
+              <th><span id="secondCheckPointColHdr">COMS Point</span> <span class="hint" style="font-weight:500;">(0 mm = Inner Sclera)</span></th>
               <th>Dose (Gy)</th>
               <th>Dose Rate (cGy/hr)</th>
               <th>% of Rx</th>
