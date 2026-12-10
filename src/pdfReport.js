@@ -515,7 +515,7 @@ export async function generateComsPdfReport({
 
   y = drawSectionTitle(
     isCustom
-      ? '10. Cumulative DVH & Ring Radial Depth-Dose (PDD)'
+      ? '10. Cumulative DVH & Depth-Dose Through Rx Point & Eye Center'
       : '10. Cumulative DVH & Central-Axis Depth-Dose (PDD)',
     y
   );
@@ -531,7 +531,7 @@ export async function generateComsPdfReport({
     margin + halfW + 4, y, halfW, chartH,
     snapshots.imgPdd,
     isCustom
-      ? 'Ring Radial Depth-Dose: TG-43U1 (Water-Equivalent BioMed Clear Resin)'
+      ? 'Depth-Dose Through Rx Point & Eye Center (TG-43U1 · BioMed Clear Resin)'
       : 'Central-Axis Depth-Dose: TG-43U1 vs TG-129 Hetero (6711-based)'
   );
 

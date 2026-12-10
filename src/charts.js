@@ -2697,7 +2697,7 @@ export class PddChartCanvas {
     ctx.fillStyle = '#334155';
     ctx.font = 'bold 10.5px system-ui, sans-serif';
     ctx.fillText(
-      isCustom ? 'Depth Inward from Inner Surface (mm)' : 'Depth from Inner Sclera (mm)',
+      isCustom ? 'Depth Inward Toward Eye Center (mm)' : 'Depth from Inner Sclera (mm)',
       pad.l + pw * 0.5,
       h - 5
     );
