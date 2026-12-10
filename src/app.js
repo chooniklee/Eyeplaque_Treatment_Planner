@@ -100,6 +100,7 @@ const state = {
   fundusView: 'posterior',
   showFundusIsodose: true,
   sliceIsoUnit: 'gy',
+  showSliceIsodose: true,
   showComsPoints: true,
   showEyelid: true,
   activeRightTab: 'secondcheck',
@@ -264,6 +265,8 @@ function renderStandbyState() {
     dot.style.boxShadow = isCustomMode ? 'inset 0 0 0 1px #0284c7' : '';
   }
   if ($('toggleComsPtsBtn')) $('toggleComsPtsBtn').textContent = isCustomMode ? 'Ref Pts' : 'COMS Pts';
+  if ($('toggleSliceIsoBtn')) $('toggleSliceIsoBtn').classList.toggle('active', Boolean(state.showSliceIsodose));
+
   if ($('toggleEyelidBtn')) {
     $('toggleEyelidBtn').classList.toggle('hidden', !isCustomMode);
     $('toggleEyelidBtn').classList.toggle('active', Boolean(state.showEyelid));
@@ -612,6 +615,8 @@ function updateReadouts(plan, subs) {
     dot.style.boxShadow = isCustomMode ? 'inset 0 0 0 1px #0284c7' : '';
   }
   if ($('toggleComsPtsBtn')) $('toggleComsPtsBtn').textContent = isCustomMode ? 'Ref Pts' : 'COMS Pts';
+  if ($('toggleSliceIsoBtn')) $('toggleSliceIsoBtn').classList.toggle('active', Boolean(state.showSliceIsodose));
+
   if ($('toggleEyelidBtn')) {
     $('toggleEyelidBtn').classList.toggle('hidden', !isCustomMode);
     $('toggleEyelidBtn').classList.toggle('active', Boolean(state.showEyelid));
@@ -879,12 +884,13 @@ function render2DCanvases() {
     rxDoseGy: lastPlan.rxDoseGy
   });
 
-  // Always render Central-Axis PDD (independent of Fundus tumor location)
+  // Always render Central-Axis / Ring Radial PDD (independent of Fundus tumor location)
   pddChart.render({
     pddCurve: lastPlan.pddCurve,
     rxDepthMm: lastPlan.rxDepthMm,
     rxDoseGy: lastPlan.rxDoseGy,
-    medium: state.medium
+    medium: state.medium,
+    isCustom: state.plaqueMode === 'custom'
   });
 
   // Keep 2D Orthogonal Slices & DVH in Stand-By until Fundus location is confirmed
@@ -944,6 +950,7 @@ function render2DCanvases() {
     rxDoseGy: lastPlan.rxDoseGy,
     rxDepthMm: lastPlan.rxDepthMm,
     isodoseUnit: state.sliceIsoUnit,
+    showIsodose: state.showSliceIsodose,
     showComsPoints: state.showComsPoints,
     showEyelid: state.plaqueMode === 'custom' && state.showEyelid,
     showLegendBox: false,
@@ -2757,6 +2764,14 @@ function init() {
       schedule2DRedraw();
     });
   }
+  if ($('toggleSliceIsoBtn')) {
+    $('toggleSliceIsoBtn').addEventListener('click', () => {
+      state.showSliceIsodose = !state.showSliceIsodose;
+      $('toggleSliceIsoBtn').classList.toggle('active', state.showSliceIsodose);
+      render2DCanvases();
+    });
+  }
+
   if ($('toggleEyelidBtn')) {
     $('toggleEyelidBtn').addEventListener('click', () => {
       state.showEyelid = !state.showEyelid;
@@ -3006,6 +3021,7 @@ function init() {
           doseField: lastPlan.doseField,
           dataset: state.dataset,
           rotationDeg: state.plaqueRotationDeg,
+          customRxPoints: lastPlan.customRxInfo?.points || null,
           forPdf: true
         });
       });
@@ -3080,7 +3096,7 @@ function init() {
         }
       });
 
-      const imgSlice = renderOffscreen(460, 340, (c) => {
+      const imgSlice = renderOffscreen(580, 340, (c) => {
         const tmp = new MeridionalSliceCanvas(c);
         tmp.zoom = sliceCanvas.zoom;
         tmp.panU = sliceCanvas.panU;
@@ -3088,6 +3104,8 @@ function init() {
         tmp.render({
           eye: state.eye,
           noTumorMode: state.noTumorMode,
+          customRxTarget: state.customRxTarget,
+          customRxPoints: lastPlan.customRxInfo?.points || null,
           tumorShape: state.tumorShape,
           planeMode: 'meridional',
           plaqueSize: state.plaqueSize,
@@ -3104,13 +3122,15 @@ function init() {
           rxDoseGy: lastPlan.rxDoseGy,
           rxDepthMm: lastPlan.rxDepthMm,
           isodoseUnit: state.sliceIsoUnit,
+          showIsodose: state.showSliceIsodose,
           showComsPoints: state.showComsPoints,
+          showEyelid: state.plaqueMode === 'custom' && state.showEyelid,
           layers: viewport3D.layerVisibility,
           forPdf: true
         });
       });
 
-      const imgTransverse = renderOffscreen(460, 340, (c) => {
+      const imgTransverse = renderOffscreen(580, 340, (c) => {
         const tmp = new MeridionalSliceCanvas(c);
         tmp.zoom = sliceTransverseCanvas.zoom;
         tmp.panU = sliceTransverseCanvas.panU;
@@ -3118,6 +3138,8 @@ function init() {
         tmp.render({
           eye: state.eye,
           noTumorMode: state.noTumorMode,
+          customRxTarget: state.customRxTarget,
+          customRxPoints: lastPlan.customRxInfo?.points || null,
           tumorShape: state.tumorShape,
           planeMode: 'transverse',
           plaqueSize: state.plaqueSize,
@@ -3134,7 +3156,9 @@ function init() {
           rxDoseGy: lastPlan.rxDoseGy,
           rxDepthMm: lastPlan.rxDepthMm,
           isodoseUnit: state.sliceIsoUnit,
+          showIsodose: state.showSliceIsodose,
           showComsPoints: state.showComsPoints,
+          showEyelid: state.plaqueMode === 'custom' && state.showEyelid,
           layers: viewport3D.layerVisibility,
           forPdf: true
         });
@@ -3156,12 +3180,13 @@ function init() {
           pddCurve: lastPlan.pddCurve,
           rxDepthMm: lastPlan.rxDepthMm,
           rxDoseGy: lastPlan.rxDoseGy,
-          medium: state.medium
+          medium: state.medium,
+          isCustom: state.plaqueMode === 'custom'
         });
       });
 
       const snapshots = {
-        img3d: viewport3D.captureSnapshot(800, 680),
+        img3d: viewport3D.captureSnapshot(880, 740),
         imgPlaque,
         imgFundus,
         imgSlice,

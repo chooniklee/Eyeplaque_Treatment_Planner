@@ -1489,7 +1489,7 @@ export class EyeViewport3D {
    * Capture a crisp, tightly-framed high-res snapshot sized for the PDF report box,
    * temporarily matching the target aspect ratio and zooming in cleanly without disturbing the live view.
    */
-  captureSnapshot(targetW = 800, targetH = 720) {
+  captureSnapshot(targetW = 880, targetH = 740) {
     const prevW = this.container.clientWidth || 640;
     const prevH = this.container.clientHeight || 480;
     const prevAspect = this.camera.aspect;
@@ -1504,13 +1504,37 @@ export class EyeViewport3D {
       this.camera.aspect = targetW / targetH;
       this.camera.updateProjectionMatrix();
 
-      // Keep the user's exact viewing angle, but zoom in cleanly so eye + plaque + isodoses fill ~90% of the PDF box
+      // Keep the user's exact viewing angle, but auto-fit the full visible 3D assembly
+      // (eye + optic nerve + plaque + isodoses) cleanly inside the PDF panel with ~15% margin
       const dir = prevPos.clone().sub(prevTarget);
       const len = dir.length() || 1;
       dir.divideScalar(len);
-      const tightDist = this._fitDistance(13.8, true);
-      this.camera.position.copy(prevTarget).addScaledVector(dir, tightDist);
-      this.camera.lookAt(prevTarget);
+
+      const box = new THREE.Box3();
+      const visibleGroups = [
+        this.eyeGroup,
+        this.tumorGroup,
+        this.plaqueGroup,
+        this.seedsGroup,
+        this.isodoseGroup,
+        this.dosePlaneMerGroup,
+        this.dosePlaneTransGroup
+      ];
+      for (const grp of visibleGroups) {
+        if (grp && grp.visible) box.expandByObject(grp);
+      }
+      const center = new THREE.Vector3(0, 0, 0);
+      let fitRadius = 18.8;
+      if (!box.isEmpty()) {
+        const sphere = new THREE.Sphere();
+        box.getBoundingSphere(sphere);
+        center.copy(sphere.center);
+        fitRadius = Math.max(17.0, Math.min(24.0, sphere.radius * 1.16));
+      }
+
+      const fitDist = this._fitDistance(fitRadius, true);
+      this.camera.position.copy(center).addScaledVector(dir, fitDist);
+      this.camera.lookAt(center);
 
       this._renderFrame(targetW, targetH);
       return {

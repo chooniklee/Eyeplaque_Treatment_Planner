@@ -9,6 +9,7 @@
  */
 
 import { COMS_REF_POINTS, ISOTOPE_CONSTANTS } from './physics.js';
+import { getCustomPlaqueDef } from './customPlaques.js';
 
 const JSPDF_UMD_CDN = 'https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
 
@@ -75,9 +76,13 @@ export async function generateComsPdfReport({
   const pPlaqueId = /^EP\d{4}-\d{2,3}$/i.test((state.plaqueId || '').trim())
     ? state.plaqueId.trim().toUpperCase()
     : '______________';
+  const isCustom = state.plaqueMode === 'custom';
+  const customDef = isCustom ? getCustomPlaqueDef(state.customPlaqueId) : null;
   const eyeLabel = state.eye === 'OD' ? 'OD (Right Eye)' : 'OS (Left Eye)';
-  const plaqueLabel = `${state.plaqueSize} mm COMS ${state.isNotched && state.plaqueSize >= 12 ? 'Notched' : 'Round'}`;
-  const modelLabel = `${state.model === 'line' ? 'TG-43U1 2D Line' : 'TG-43U1 1D Point'} · ${state.dataset.toUpperCase()} Coords`;
+  const plaqueLabel = isCustom
+    ? customDef.shortName
+    : `${state.plaqueSize} mm COMS ${state.isNotched && state.plaqueSize >= 12 ? 'Notched' : 'Round'}`;
+  const modelLabel = `${state.model === 'line' ? 'TG-43U1 2D Line' : 'TG-43U1 1D Point'} · ${isCustom ? 'STL Coords' : `${state.dataset.toUpperCase()} Coords`}`;
   const genTime = new Date().toLocaleString('en-US', {
     year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', hour12: false
@@ -178,7 +183,11 @@ export async function generateComsPdfReport({
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
   doc.setTextColor(...C.navy);
-  doc.text('COMS EYE PLAQUE PRE-TREATMENT PLAN REPORT', margin + 4, y + 7.5);
+  doc.text(
+    isCustom ? 'CUSTOM EYE PLAQUE PRE-TREATMENT PLAN REPORT' : 'COMS EYE PLAQUE PRE-TREATMENT PLAN REPORT',
+    margin + 4,
+    y + 7.5
+  );
   y += 18.0;
 
   const w2 = (contentW - 3) / 2;
@@ -187,7 +196,10 @@ export async function generateComsPdfReport({
   const boxH = 11.0;
 
   // 1. Patient & Tumor Characteristics (Who & What we are treating)
-  y = drawSectionTitle('1. Patient & Tumor Characteristics', y);
+  y = drawSectionTitle(
+    isCustom ? '1. Patient & Treatment Site' : '1. Patient & Tumor Characteristics',
+    y
+  );
   drawKVBox(margin, y, w4 * 1.35, boxH, 'Patient Name', pName);
   drawKVBox(margin + w4 * 1.35 + 3, y, w4 * 0.85, boxH, 'MRN', pMrn);
   drawKVBox(margin + w4 * 2.20 + 6, y, w4 * 0.85, boxH, 'Plaque ID', pPlaqueId);
@@ -204,19 +216,27 @@ export async function generateComsPdfReport({
   const tumorHeightText = state.noTumorMode
     ? 'N/A'
     : `${state.tumorApexMm.toFixed(1)} mm (${shapeLabel})`;
-  drawKVBox(margin, y, w3, boxH, 'Tumor Base (W x L)', tumorBaseText);
+  drawKVBox(margin, y, w3, boxH, 'Tumor Base (Circ x Rad)', tumorBaseText);
   drawKVBox(margin + w3 + 3, y, w3, boxH, 'Tumor Height (from Inner Sclera)', tumorHeightText);
+  if (isCustom) {
+    drawKVBox(margin + (w3 + 3) * 2, y, w3, boxH, 'Target Anatomy', 'Anterior Conjunctiva');
+  }
   y += 20.0;
 
   // 2. Prescription & Implant Schedule (Written Directive: Dose, Depth & Timing)
   y = drawSectionTitle('2. Prescription & Implant Schedule', y);
-  const rxDepthBasis = state.noTumorMode
-    ? (state.comsMin5mm ? 'COMS 5 mm' : 'Custom')
-    : (state.comsMin5mm && state.tumorApexMm < 5.0)
-      ? 'COMS 5 mm'
-      : (state.rxToApex || Math.abs(plan.rxDepthMm - state.tumorApexMm) < 0.05)
-        ? 'Apex of Tumor'
-        : 'Custom';
+  const customRxLabel = state.customRxTarget === 'ring_avg'
+    ? 'Active Avg'
+    : (state.customRxTarget || '3:00');
+  const rxDepthBasis = isCustom
+    ? `Ring Rx · ${customRxLabel}`
+    : state.noTumorMode
+      ? (state.comsMin5mm ? 'COMS 5 mm' : 'Custom')
+      : (state.comsMin5mm && state.tumorApexMm < 5.0)
+        ? 'COMS 5 mm'
+        : (state.rxToApex || Math.abs(plan.rxDepthMm - state.tumorApexMm) < 0.05)
+          ? 'Apex of Tumor'
+          : 'Custom';
   drawKVBox(margin, y, w3, boxH, 'Prescription Dose', `${plan.rxDoseGy.toFixed(1)} Gy`);
   drawKVBox(margin + w3 + 3, y, w3, boxH, `Rx Depth (${rxDepthBasis})`, `${plan.rxDepthMm.toFixed(1)} mm`);
   y += 13.2;
@@ -244,8 +264,11 @@ export async function generateComsPdfReport({
   drawKVBox(margin + (w3 + 3) * 2, y, w3, boxH, 'Total Air-Kerma Strength (@ Implant)', `${plan.totalActivityU.toFixed(2)} U`);
   y += 20.0;
 
-  // 4. COMS Central-Axis Reference Points Table
-  y = drawSectionTitle('4. COMS Central-Axis Reference Point Doses', y);
+  // 4. Reference Point Doses Table
+  y = drawSectionTitle(
+    isCustom ? '4. Reference Point Doses' : '4. COMS Central-Axis Reference Point Doses',
+    y
+  );
   const colX = [margin, margin + 62, margin + 102, margin + 142];
   doc.setFillColor(...C.bgSoft);
   doc.rect(margin, y, contentW, 7.2, 'F');
@@ -255,12 +278,12 @@ export async function generateComsPdfReport({
   doc.text('Reference Point (0 mm = Inner Sclera)', colX[0] + 2, y + 5.0);
   doc.text('TG-43U1 Dose (Gy)', colX[1] + 2, y + 5.0);
   doc.text('Dose Rate (cGy/hr)', colX[2] + 2, y + 5.0);
-  doc.text('TG-129 Hetero (Gy)*', colX[3] + 2, y + 5.0);
+  doc.text(isCustom ? 'TG-129 Hetero*' : 'TG-129 Hetero (Gy)*', colX[3] + 2, y + 5.0);
   y += 7.2;
 
   const refRows = [
     ...COMS_REF_POINTS,
-    { id: 'rx', name: `Rx Point (${plan.rxDepthMm.toFixed(1)} mm)` }
+    { id: 'rx', name: isCustom ? `Rx Point (${plan.rxDepthMm.toFixed(1)} mm · ${customRxLabel})` : `Rx Point (${plan.rxDepthMm.toFixed(1)} mm)` }
   ];
   const rowH = 7.0;
   doc.setFontSize(9.6);
@@ -279,7 +302,7 @@ export async function generateComsPdfReport({
     doc.text(r.name, colX[0] + 2, y + 4.9);
     doc.text(tg43Dose.toFixed(2), colX[1] + 2, y + 4.9);
     doc.text(rateCGyHr.toFixed(1), colX[2] + 2, y + 4.9);
-    doc.text(plan.comsPointsHet[r.id].toFixed(2), colX[3] + 2, y + 4.9);
+    doc.text(isCustom ? 'N/A' : plan.comsPointsHet[r.id].toFixed(2), colX[3] + 2, y + 4.9);
     doc.setDrawColor(...C.border);
     doc.setLineWidth(0.18);
     doc.line(margin, y + rowH, margin + contentW, y + rowH);
@@ -291,9 +314,11 @@ export async function generateComsPdfReport({
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.8);
   doc.setTextColor(51, 65, 85);
-  const sec4Note = state.medium === 'tg129_het'
-    ? '*TG-129 Heterogeneity-Corrected Dose (Model 6711-based HCF: Silastic carrier + Modulay gold backing)'
-    : `*TG-129 Heterogeneity corrected dose (Model 6711-based HCF) @ Rx (${plan.rxDepthMm.toFixed(1)} mm) is ${plan.comsPointsHet.rx.toFixed(1)} Gy (${plan.hetVsTg43Pct.toFixed(1)}% vs TG-43U1)`;
+  const sec4Note = isCustom
+    ? '*BioMed Clear Resin has no gold backing — water-equivalent TG-43U1 applies (TG-129 gold/Silastic HCF N/A).'
+    : (state.medium === 'tg129_het'
+      ? '*TG-129 Heterogeneity-Corrected Dose (Model 6711-based HCF: Silastic carrier + Modulay gold backing)'
+      : `*TG-129 Heterogeneity corrected dose (Model 6711-based HCF) @ Rx (${plan.rxDepthMm.toFixed(1)} mm) is ${plan.comsPointsHet.rx.toFixed(1)} Gy (${plan.hetVsTg43Pct.toFixed(1)}% vs TG-43U1)`);
   doc.text(sec4Note, margin + 1, y);
 
   // 5. Clinical QA Sign-Off Boxes
@@ -372,7 +397,7 @@ export async function generateComsPdfReport({
   drawFigureBox(
     margin + halfW + 4, y, halfW, row2H,
     snapshots.img3d,
-    '3D Eye & COMS Plaque (Isodose: 100% Red, 50% Orange, 25% Green, 10% Blue)'
+    `3D Eye & ${isCustom ? customDef.shortName : 'COMS Plaque'} (Isodose: 100% Red, 50% Orange, 25% Green, 10% Blue)`
   );
 
   // =========================================================================
@@ -395,9 +420,14 @@ export async function generateComsPdfReport({
     y += noteTxt.length * 3.1 + 2.2;
   }
   const sliceBoxH = !state.noTumorMode ? 110 : 114;
-  const sliceLegend = state.sliceIsoUnit === 'gy'
-    ? `${plan.rxDoseGy.toFixed(0)}, ${(plan.rxDoseGy * 0.5).toFixed(0)}, ${(plan.rxDoseGy * 0.25).toFixed(0)}, ${(plan.rxDoseGy * 0.1).toFixed(0)} Gy`
-    : '100%, 50%, 25%, 10% Rx';
+  const sliceIsoText = state.showSliceIsodose === false
+    ? 'Isodose OFF'
+    : (state.sliceIsoUnit === 'gy'
+      ? `${plan.rxDoseGy.toFixed(0)}, ${(plan.rxDoseGy * 0.5).toFixed(0)}, ${(plan.rxDoseGy * 0.25).toFixed(0)}, ${(plan.rxDoseGy * 0.1).toFixed(0)} Gy`
+      : '100%, 50%, 25%, 10% Rx');
+  const sliceLegend = (state.plaqueMode === 'custom' && state.showEyelid)
+    ? `${sliceIsoText} · Closed Eyelid & Conjunctiva`
+    : sliceIsoText;
   drawFigureBox(
     margin, y, contentW, sliceBoxH,
     snapshots.imgSlice,
@@ -483,10 +513,27 @@ export async function generateComsPdfReport({
   doc.text(refNote, margin + 1, y);
   y += refNote.length * 3.3 + 5.5;
 
-  y = drawSectionTitle('10. Cumulative DVH & Central-Axis Depth-Dose (PDD)', y);
+  y = drawSectionTitle(
+    isCustom
+      ? '10. Cumulative DVH & Ring Radial Depth-Dose (PDD)'
+      : '10. Cumulative DVH & Central-Axis Depth-Dose (PDD)',
+    y
+  );
   const chartH = 102;
-  drawFigureBox(margin, y, halfW, chartH, snapshots.imgDvh, 'Cumulative Dose-Volume Histogram (Tumor & OARs)');
-  drawFigureBox(margin + halfW + 4, y, halfW, chartH, snapshots.imgPdd, 'Central-Axis Depth-Dose: TG-43U1 vs TG-129 Hetero (6711-based)');
+  drawFigureBox(
+    margin, y, halfW, chartH,
+    snapshots.imgDvh,
+    state.noTumorMode
+      ? 'Cumulative Dose-Volume Histogram (OARs)'
+      : 'Cumulative Dose-Volume Histogram (Tumor & OARs)'
+  );
+  drawFigureBox(
+    margin + halfW + 4, y, halfW, chartH,
+    snapshots.imgPdd,
+    isCustom
+      ? 'Ring Radial Depth-Dose: TG-43U1 (Water-Equivalent BioMed Clear Resin)'
+      : 'Central-Axis Depth-Dose: TG-43U1 vs TG-129 Hetero (6711-based)'
+  );
 
   const blob = doc.output('blob');
   const url = URL.createObjectURL(blob);

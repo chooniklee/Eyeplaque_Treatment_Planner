@@ -846,8 +846,8 @@ export function solveComsPlan({
     const def = getCustomPlaqueDef(customPlaqueId);
     const thetaHoriz = def.rxThetaHorizRad || Math.asin(Math.min(0.95, 10.55 / def.seedRadiusStlMm));
     const zOriginLocal = 11.0 - def.seatOffsetZMm;
-    for (let d = 0; d <= 12.001; d += 0.5) {
-      const rP = Math.max(2.0, def.innerRadiusStlMm - d);
+    for (let d = 0; d <= 22.001; d += 0.5) {
+      const rP = def.innerRadiusStlMm - d;
       const px = rP * Math.sin(thetaHoriz);
       const pz = zOriginLocal - rP * Math.cos(thetaHoriz);
       const gy = doseField.sampleRateGyPerHPerU(px, 0, pz, 'tg43') * doseScaleGyPerUnitRate;
