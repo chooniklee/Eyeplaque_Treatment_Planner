@@ -101,6 +101,7 @@ const state = {
   showFundusIsodose: true,
   sliceIsoUnit: 'gy',
   showComsPoints: true,
+  showEyelid: true,
   activeRightTab: 'secondcheck',
   activeChartTab: 'dvh',
   tpsCompareValues: { ext_sclera: '', sclera: '', coms_5mm: '', eye_origin: '', opp_retina: '', rx: '' }
@@ -235,7 +236,7 @@ function renderStandbyState() {
 
   // Top physics badge & formalism label
   const isCustomMode = state.plaqueMode === 'custom';
-  const effModel = isCustomMode ? (getCustomPlaqueDef(state.customPlaqueId).defaultModel || 'point') : state.model;
+  const effModel = state.model;
   const badge = $('physicsBadge');
   if (badge) {
     badge.textContent = `TG-43U1 ${effModel === 'line' ? 'Line' : 'Point'} · ${isCustomMode ? 'STL Exact' : state.dataset.toUpperCase()} Coords`;
@@ -245,6 +246,11 @@ function renderStandbyState() {
     $('physicsFormalismLabel').textContent = effModel === 'point'
       ? 'AAPM TG-43U1 1D Point-Source'
       : 'AAPM TG-43U1 2D Line-Source';
+  }
+  if (isCustomMode && $('customPlaqueBadge')) {
+    const cDef = getCustomPlaqueDef(state.customPlaqueId);
+    $('customPlaqueBadge').innerHTML =
+      `<strong>BioMed Clear Resin</strong> · ${cDef.outerMajorMm.toFixed(1)} × ${cDef.outerMinorMm.toFixed(1)} mm · Ø ${cDef.corneaHoleDiamMm.toFixed(1)} mm Cornea Opening · No Gold Backing (TG-43U1)`;
   }
 
   // Sync Plaque Legend labels & swatch color (COMS gold vs Custom BioMed Clear Resin sky-blue)
@@ -258,6 +264,10 @@ function renderStandbyState() {
     dot.style.boxShadow = isCustomMode ? 'inset 0 0 0 1px #0284c7' : '';
   }
   if ($('toggleComsPtsBtn')) $('toggleComsPtsBtn').textContent = isCustomMode ? 'Ref Pts' : 'COMS Pts';
+  if ($('toggleEyelidBtn')) {
+    $('toggleEyelidBtn').classList.toggle('hidden', !isCustomMode);
+    $('toggleEyelidBtn').classList.toggle('active', Boolean(state.showEyelid));
+  }
   if ($('tabSecondCheckBtn')) $('tabSecondCheckBtn').textContent = isCustomMode ? 'Reference Dose Points' : 'COMS Central Axis Points';
   if ($('secondCheckPointColHdr')) $('secondCheckPointColHdr').textContent = isCustomMode ? 'Reference Point' : 'COMS Point';
 
@@ -502,10 +512,7 @@ function recomputeAll(skip3DGrid = false) {
     return;
   }
 
-  // Solve COMS or Custom Conformer physics
-  const effectiveModel = state.plaqueMode === 'custom'
-    ? (getCustomPlaqueDef(state.customPlaqueId).defaultModel || 'point')
-    : state.model;
+  // Solve COMS or Custom Plaque physics (respects user's TG-43 Line / Point source toggle)
   const plan = solveComsPlan({
     plaqueMode: state.plaqueMode,
     customPlaqueId: state.customPlaqueId,
@@ -513,7 +520,7 @@ function recomputeAll(skip3DGrid = false) {
     plaqueSize: state.plaqueSize || 24,
     isNotched: state.plaqueMode === 'custom' ? false : state.isNotched,
     dataset: state.dataset,
-    model: effectiveModel,
+    model: state.model,
     medium: state.plaqueMode === 'custom' ? 'tg43' : state.medium,
     disabledIds: state.disabledSeedIds,
     solveMode: state.solveMode,
@@ -577,7 +584,7 @@ function recomputeAll(skip3DGrid = false) {
 function updateReadouts(plan, subs) {
   // Top physics badge & formalism label
   const isCustomMode = state.plaqueMode === 'custom';
-  const effModel = isCustomMode ? (getCustomPlaqueDef(state.customPlaqueId).defaultModel || 'point') : state.model;
+  const effModel = state.model;
   const badge = $('physicsBadge');
   if (badge) {
     badge.textContent = `TG-43U1 ${effModel === 'line' ? 'Line' : 'Point'} · ${isCustomMode ? 'STL Exact' : state.dataset.toUpperCase()} Coords`;
@@ -587,6 +594,11 @@ function updateReadouts(plan, subs) {
     $('physicsFormalismLabel').textContent = effModel === 'point'
       ? 'AAPM TG-43U1 1D Point-Source'
       : 'AAPM TG-43U1 2D Line-Source';
+  }
+  if (isCustomMode && $('customPlaqueBadge')) {
+    const cDef = getCustomPlaqueDef(state.customPlaqueId);
+    $('customPlaqueBadge').innerHTML =
+      `<strong>BioMed Clear Resin</strong> · ${cDef.outerMajorMm.toFixed(1)} × ${cDef.outerMinorMm.toFixed(1)} mm · Ø ${cDef.corneaHoleDiamMm.toFixed(1)} mm Cornea Opening · No Gold Backing (TG-43U1)`;
   }
 
   // Sync Plaque Legend labels & swatch color (COMS gold vs Custom BioMed Clear Resin sky-blue)
@@ -600,6 +612,10 @@ function updateReadouts(plan, subs) {
     dot.style.boxShadow = isCustomMode ? 'inset 0 0 0 1px #0284c7' : '';
   }
   if ($('toggleComsPtsBtn')) $('toggleComsPtsBtn').textContent = isCustomMode ? 'Ref Pts' : 'COMS Pts';
+  if ($('toggleEyelidBtn')) {
+    $('toggleEyelidBtn').classList.toggle('hidden', !isCustomMode);
+    $('toggleEyelidBtn').classList.toggle('active', Boolean(state.showEyelid));
+  }
   if ($('tabSecondCheckBtn')) $('tabSecondCheckBtn').textContent = isCustomMode ? 'Reference Dose Points' : 'COMS Central Axis Points';
   if ($('secondCheckPointColHdr')) $('secondCheckPointColHdr').textContent = isCustomMode ? 'Reference Point' : 'COMS Point';
 
@@ -893,9 +909,15 @@ function render2DCanvases() {
         { id: 'rx', shortName: `Rx Point (${lastPlan.rxDepthMm.toFixed(1)} mm)`, color: COMS_RX_POINT_COLOR }
       ];
       const legTitle = state.plaqueMode === 'custom' ? 'Ref Points' : 'COMS Axis';
+      const conjLegHtml = (state.plaqueMode === 'custom' && state.showEyelid)
+        ? `<div class="leg-title" style="margin-top:8px;padding-top:6px;border-top:1px solid #e2e8f0;">Conjunctiva</div>
+           <div class="leg-row"><i class="leg-dot" style="background:#eab308"></i><span>Bulbar Conj.</span></div>
+           <div class="leg-row"><i class="leg-dot" style="background:#e11d48"></i><span>Fornix</span></div>
+           <div class="leg-row"><i class="leg-dot" style="background:#10b981"></i><span>Palpebral Conj.</span></div>`
+        : '';
       sharedLeg.innerHTML = `<div class="leg-title">${legTitle}</div>` + legPts.map((pt) =>
         `<div class="leg-row${pt.id === 'rx' ? ' is-rx' : ''}"><i class="leg-dot" style="background:${pt.color}"></i><span>${pt.shortName}</span></div>`
-      ).join('');
+      ).join('') + conjLegHtml;
       sharedLeg.classList.remove('hidden');
     } else {
       sharedLeg.classList.add('hidden');
@@ -923,6 +945,7 @@ function render2DCanvases() {
     rxDepthMm: lastPlan.rxDepthMm,
     isodoseUnit: state.sliceIsoUnit,
     showComsPoints: state.showComsPoints,
+    showEyelid: state.plaqueMode === 'custom' && state.showEyelid,
     showLegendBox: false,
     layers: viewport3D.layerVisibility
   };
@@ -1942,23 +1965,6 @@ function init() {
       state.disabledSeedIds.add(seedId);
     }
 
-    // Smart auto-aim of cardinal Ring Rx Target (3:00 / 12:00 / 9:00 / 6:00) toward the active-seed cluster
-    if (state.plaqueMode === 'custom' && state.customRxTarget !== 'ring_avg') {
-      const allSeeds = getCustomPlaqueDef(state.customPlaqueId).seeds;
-      const active = allSeeds.filter((s) => !state.disabledSeedIds.has(s.id));
-      if (active.length > 0 && active.length < allSeeds.length) {
-        let sx = 0, sy = 0;
-        for (const s of active) { sx += s.x; sy += s.y; }
-        if (Math.hypot(sx, sy) > 1.0) {
-          const autoTarget = Math.abs(sx) >= Math.abs(sy)
-            ? (sx >= 0 ? '3:00' : '9:00')
-            : (sy >= 0 ? '12:00' : '6:00');
-          state.customRxTarget = autoTarget;
-          setSegmentedActive('customRxTargetToggle', 'data-rxtarget', autoTarget);
-        }
-      }
-    }
-
     recomputeAll(false);
   });
   fundusMap = new FundusMapCanvas($('fundusCanvas'), ({ clockHour, limbusArcMm, button }) => {
@@ -2751,6 +2757,14 @@ function init() {
       schedule2DRedraw();
     });
   }
+  if ($('toggleEyelidBtn')) {
+    $('toggleEyelidBtn').addEventListener('click', () => {
+      state.showEyelid = !state.showEyelid;
+      $('toggleEyelidBtn').classList.toggle('active', state.showEyelid);
+      render2DCanvases();
+    });
+  }
+
   $('toggleComsPtsBtn').addEventListener('click', () => {
     state.showComsPoints = !state.showComsPoints;
     $('toggleComsPtsBtn').classList.toggle('active', state.showComsPoints);
@@ -2796,7 +2810,9 @@ function init() {
 
       if (newMode === 'custom') {
         const def = getCustomPlaqueDef(state.customPlaqueId);
-        // Apply 2023 AAPM clinical defaults for UM Conformer 09 (post-op conjunctival melanoma)
+        // Apply clinical defaults for selected Custom Plaque (default 1D Point-Source, toggleable)
+        state.model = def.defaultModel || 'point';
+        setSegmentedActive('modelToggle', 'data-model', state.model);
         if (!state.eye) {
           state.eye = 'OD';
           setSegmentedActive('eyeToggle', 'data-eye', 'OD');
@@ -2835,7 +2851,9 @@ function init() {
         recomputeAll(false);
         if (viewport3D && isPlanReady()) viewport3D.setCameraPreset('anterior');
       } else {
-        // Return cleanly to COMS Plaque mode
+        // Return cleanly to COMS Plaque mode (restore 2D Line-Source default, toggleable)
+        state.model = 'line';
+        setSegmentedActive('modelToggle', 'data-model', 'line');
         state.fundusView = 'posterior';
         setSegmentedActive('fundusViewToggle', 'data-fview', 'posterior');
         updateSolverInputLocks();

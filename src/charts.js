@@ -211,9 +211,9 @@ export class PlaqueLoaderCanvas {
       ctx.fillStyle = '#64748b';
       ctx.fillText(`Ø ${customDef.corneaHoleDiamMm.toFixed(1)} mm`, cx, cy + 7);
 
-      // 4 bilateral suture holes (2 at 3:00, 2 at 9:00) matching EyeplaqueConformer09.stl
-      const holePx = Math.max(2.6, 0.72 * sc);
+      // Suture holes matching STL (4 bilateral for Conformer2022, 2 large lateral for Conformer2025)
       for (const hPt of (customDef.sutureHolesMm || [])) {
+        const holePx = Math.max(2.6, (hPt.r || 0.72) * sc);
         const hx = cx + hPt.x * sc;
         const hy = cy - hPt.y * sc;
         ctx.beginPath();
@@ -455,7 +455,7 @@ export class PlaqueLoaderCanvas {
       ctx.textAlign = 'left';
       ctx.font = '700 11.5px Inter, system-ui, sans-serif';
       const titleTxt = isCustom
-        ? `${customDef.shortName} (12-Seed Resin)`
+        ? `${customDef.shortName} (${doseField.allSlots.length}-Seed Resin)`
         : `COMS ${plaqueSize} mm ${notchAllowed ? 'Notched' : 'Round'}`;
       const tw = ctx.measureText(titleTxt).width;
       const boxW = tw + 14;
@@ -1022,7 +1022,7 @@ export class FundusMapCanvas {
         const cDef = getCustomPlaqueDef(doseField.customPlaqueId);
         const zOriginLocal = 11.0 - cDef.seatOffsetZMm;
         const rInStl = cDef.innerRadiusStlMm;
-        const drawConformerLoop = (rxMm, ryMm, strokeColor, dashArr, lw) => {
+        const drawConformerLoop = (rxMm, ryMm, strokeColor, dashArr, lw, fixedZStl = null) => {
           ctx.save();
           ctx.beginPath();
           const steps = 96;
@@ -1032,7 +1032,7 @@ export class FundusMapCanvas {
             const lx = rxMm * Math.cos(phi);
             const ly = ryMm * Math.sin(phi);
             const rho2 = lx * lx + ly * ly;
-            const zStl = Math.sqrt(Math.max(1, rInStl * rInStl - rho2));
+            const zStl = fixedZStl !== null ? fixedZStl : Math.sqrt(Math.max(1, rInStl * rInStl - rho2));
             const lz = zOriginLocal - zStl;
             const wPt = plaqueLocalToWorld(lx, ly, lz, plaqueFrame);
             const p2 = projectWorld(wPt);
@@ -1048,9 +1048,10 @@ export class FundusMapCanvas {
           ctx.setLineDash([]);
           ctx.restore();
         };
-        // Outer elliptical rim (23.86 x 21.04 mm) & inner 14.02 mm corneal opening
-        drawConformerLoop(cDef.outerMajorMm * 0.5, cDef.outerMinorMm * 0.5, '#0284c7', [5, 2.5], 2.0);
-        drawConformerLoop(cDef.corneaHoleDiamMm * 0.5, cDef.corneaHoleDiamMm * 0.5, '#0369a1', [3, 2], 1.6);
+        const isConical = Boolean(cDef.sliceContoursStl);
+        // Outer elliptical rim & inner corneal opening
+        drawConformerLoop(cDef.outerMajorMm * 0.5, cDef.outerMinorMm * 0.5, '#0284c7', [5, 2.5], 2.0, isConical ? 6.20 : null);
+        drawConformerLoop(cDef.corneaHoleDiamMm * 0.5, cDef.corneaHoleDiamMm * 0.5, '#0369a1', [3, 2], 1.6, isConical ? 10.10 : null);
       } else {
       const halfDia = plaqueSize * 0.5;
       const notchAllowed = isNotched && plaqueSize >= 12;
@@ -1386,7 +1387,22 @@ export class MeridionalSliceCanvas {
       return grid3D.sampleGrid(lx, ly, lz) * doseScaleGyPerUnitRate;
     };
 
-    // 2. Soft Rx-calibrated dose colorwash inside the eye globe (matches 10/25/50/100% isodose lines 1:1)
+    // 2. Soft Rx-calibrated dose colorwash inside the eye globe (+ closed eyelid / conjunctiva in Custom Plaque mode)
+    const isCustomPlaque = Boolean(doseField && doseField.isCustom);
+    const showEyelid = isCustomPlaque && Boolean(params.showEyelid);
+    const customDefForLid = isCustomPlaque ? getCustomPlaqueDef(doseField.customPlaqueId) : null;
+    const lidA = (customDefForLid && customDefForLid.id === 'conformer2025') ? 15.8 : 14.8;
+    const lidB = 12.5;
+    const lidV0 = 3.5;
+    const lidVBase = 0.5;
+    const insideTissue = (u, v) => {
+      if (u * u + v * v <= R_out * R_out) return true;
+      if (!showEyelid || v < lidVBase) return false;
+      const eu = u / lidA;
+      const ev = (v - lidV0) / lidB;
+      return (eu * eu + ev * ev) <= 1.0;
+    };
+
     const imgW = Math.max(120, Math.floor(w));
     const imgH = Math.max(100, Math.floor(h));
     const off = document.createElement('canvas');
@@ -1394,13 +1410,14 @@ export class MeridionalSliceCanvas {
     off.height = imgH;
     const octx = off.getContext('2d');
     const img = octx.createImageData(imgW, imgH);
+    const vMaxScan = showEyelid ? (lidV0 + lidB + 0.5) : (R_out + 1);
 
     for (let py = 0; py < imgH; py += 2) {
       const v = (cy - py) / scale;
-      if (v < -R_out || v > R_out + 1) continue;
+      if (v < -R_out || v > vMaxScan) continue;
       for (let px = 0; px < imgW; px += 2) {
         const u = (px - cx) / scale;
-        if (u * u + v * v > R_out * R_out) continue;
+        if (!insideTissue(u, v)) continue;
         const dose = sampleUV(u, v);
         const [r, g, b, a] = doseColorRGBA(dose / rxDoseGy, 92);
         if (a === 0) continue;
@@ -1415,6 +1432,67 @@ export class MeridionalSliceCanvas {
     octx.putImageData(img, 0, 0);
     ctx.drawImage(off, 0, 0, w, h);
 
+    // Optional Reference Closed Eyelid schematic (Custom Plaque mode: palpebral conjunctiva + lid skin draping over Conformer)
+    const lidTBase = Math.asin(Math.max(-0.95, Math.min(0.95, (lidVBase - lidV0) / lidB)));
+    const traceLidOuterArc = (nSteps = 84) => {
+      const tStart = Math.PI - lidTBase; // left side at v = lidVBase
+      const tEnd = lidTBase;             // right side at v = lidVBase
+      for (let i = 0; i <= nSteps; i++) {
+        const t = tStart + (tEnd - tStart) * (i / nSteps);
+        const u = lidA * Math.cos(t);
+        const v = lidV0 + lidB * Math.sin(t);
+        if (i === 0) ctx.moveTo(toX(u), toY(v));
+        else ctx.lineTo(toX(u), toY(v));
+      }
+    };
+
+    if (showEyelid) {
+      ctx.save();
+      const vBase = lidVBase;
+      const uSclAtBase = Math.sqrt(Math.max(0, R_out * R_out - vBase * vBase));
+
+      // Draw translucent closed-eyelid soft tissue cap between outer skin & globe/cornea
+      ctx.beginPath();
+      traceLidOuterArc(84);
+      // Return along outer sclera boundary (right -> left) to shade only the periocular lid tissue
+      ctx.lineTo(toX(uSclAtBase), toY(vBase));
+      const thStart = Math.atan2(vBase, uSclAtBase);
+      const thEnd = Math.PI - thStart;
+      for (let i = 0; i <= 48; i++) {
+        const a = thStart + (thEnd - thStart) * (i / 48);
+        ctx.lineTo(toX(R_out * Math.cos(a)), toY(R_out * Math.sin(a)));
+      }
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(214, 188, 165, 0.16)';
+      ctx.fill();
+
+      // Crisp subtle dashed outer eyelid skin contour (smoothly reaches v = lidVBase)
+      ctx.beginPath();
+      traceLidOuterArc(84);
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 1.3;
+      ctx.setLineDash([5, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // On Meridional (vertical) slice, show delicate upper/lower lid fissure seam meeting in front of Cornea
+      if (!isTransverse) {
+        ctx.beginPath();
+        ctx.moveTo(toX(0), toY(EYE_ANATOMY.corneaApexZMm + 0.35));
+        ctx.lineTo(toX(0), toY(lidV0 + lidB));
+        ctx.strokeStyle = 'rgba(100, 116, 139, 0.55)';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+      }
+
+      // Subtle muted caption at top of eyelid dome
+      ctx.fillStyle = '#64748b';
+      ctx.font = '600 9.5px Inter, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Closed Eyelid (Ref)', toX(0), toY(lidV0 + lidB) - 6);
+      ctx.restore();
+    }
+
     // 3. Ocular substructures projected onto meridional plane
     const azU = uAxis.z, azV = nAxis.z;
     const azLen = Math.hypot(azU, azV) || 1;
@@ -1426,15 +1504,14 @@ export class MeridionalSliceCanvas {
     const limbusR = R_out * Math.sin(thetaLimbus);
     const limbusZ = R_out * Math.cos(thetaLimbus);
 
-    const isCustomPlaque = Boolean(doseField && doseField.isCustom);
     const showAntStructures = !isTransverse || isCustomPlaque;
 
     if (showAntStructures && showLayer('cornea', true)) {
       const domeH = EYE_ANATOMY.corneaApexZMm - limbusZ;
       ctx.save();
       ctx.beginPath();
-      for (let i = 0; i <= 24; i++) {
-        const f = -1 + (2 * i) / 24;
+      for (let i = 0; i <= 64; i++) {
+        const f = -1 + (2 * i) / 64;
         const [px, py] = eyeToXY(f * limbusR, limbusZ + domeH * Math.sqrt(Math.max(0, 1 - f * f)));
         if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
       }
@@ -1462,8 +1539,8 @@ export class MeridionalSliceCanvas {
     if (showAntStructures && showLayer('lens', true)) {
       ctx.save();
       ctx.beginPath();
-      for (let i = 0; i <= 40; i++) {
-        const ang = (i / 40) * Math.PI * 2;
+      for (let i = 0; i <= 64; i++) {
+        const ang = (i / 64) * Math.PI * 2;
         const [px, py] = eyeToXY(
           EYE_ANATOMY.lensEquatorialRadiusMm * Math.cos(ang),
           EYE_ANATOMY.lensCenterZMm + EYE_ANATOMY.lensHalfThicknessMm * Math.sin(ang)
@@ -1595,9 +1672,11 @@ export class MeridionalSliceCanvas {
       { pct: 0.25, color: '#16a34a', width: 1.4 },
       { pct: 0.10, color: '#0284c7', width: 1.2 }
     ];
-    const gN = 52;
+    const gN = showEyelid ? 64 : 52;
     const gridVals = new Float32Array((gN + 1) * (gN + 1));
-    const uSpan = 13.0, vBot = -12.5, vTop = 12.5;
+    const uSpan = showEyelid ? 16.5 : 13.0;
+    const vBot = -12.5;
+    const vTop = showEyelid ? 16.5 : 12.5;
     for (let j = 0; j <= gN; j++) {
       const v = vBot + (j / gN) * (vTop - vBot);
       for (let i = 0; i <= gN; i++) {
@@ -1609,7 +1688,17 @@ export class MeridionalSliceCanvas {
     const labelSpots = [];
     ctx.save();
     ctx.beginPath();
-    ctx.arc(toX(0), toY(0), R_out * scale, 0, Math.PI * 2);
+    if (showEyelid) {
+      // Clip to exact union of Eye Globe + Closed Eyelid anterior tissue envelope (matches insideTissue 1:1)
+      const vBase = lidVBase;
+      traceLidOuterArc(84);
+      // Continue around lower hemisphere of the globe (right -> bottom -> left)
+      const thBase = Math.atan2(vBase, Math.sqrt(Math.max(0, R_out * R_out - vBase * vBase)));
+      ctx.arc(toX(0), toY(0), R_out * scale, -thBase, Math.PI + thBase, false);
+      ctx.closePath();
+    } else {
+      ctx.arc(toX(0), toY(0), R_out * scale, 0, Math.PI * 2);
+    }
     ctx.clip();
 
     for (const lvl of levels) {
@@ -1661,77 +1750,99 @@ export class MeridionalSliceCanvas {
     if (showLayer('plaque', true)) {
       if (isCustomPlaque) {
         const cDef = getCustomPlaqueDef(doseField.customPlaqueId);
-        // Effective half-width of the elliptical Conformer along this slice's uAxis
+        // Effective half-width of the elliptical Custom Plaque along this slice's uAxis
         const semiA = cDef.outerMajorMm * 0.5;
         const semiB = cDef.outerMinorMm * 0.5;
         const uNorm = Math.hypot(uxDotX, uxDotY) || 1;
         const rOuterU = 1 / Math.hypot((uxDotX / uNorm) / semiA, (uxDotY / uNorm) / semiB);
         const rHoleU = cDef.corneaHoleDiamMm * 0.5;
-        const rInS = cDef.innerRadiusStlMm;
-        const rOutS = cDef.outerRadiusStlMm;
-        const rMid = 0.5 * (rInS + rOutS);
-        const rCap = 0.5 * (rOutS - rInS); // ~0.94 mm rounded fillet radius matching 3D-printed Conformer rim
         const vCenter = cDef.seatOffsetZMm;
-
-        // Place rounded end-cap centers on rMid so inner rim starts at rHoleU and outer rim ends at rOuterU
-        const thIn = Math.asin(Math.min(0.92, (rHoleU + rCap * 0.85) / rMid));
-        const thOut = Math.asin(Math.min(0.95, Math.max(thIn + 0.08, (rOuterU - rCap * 0.85) / rMid)));
 
         ctx.save();
         ctx.fillStyle = 'rgba(186, 230, 253, 0.72)';
         ctx.strokeStyle = '#0284c7';
         ctx.lineWidth = 1.4;
         ctx.lineJoin = 'round';
-        // Draw left & right smoothly rounded resin ring cross-section lobes flanking the 14 mm open cornea
-        for (const sgn of [-1, 1]) {
-          ctx.beginPath();
-          const nArc = 18;
-          const nCap = 12;
 
-          // 1. Inner concave arc (rInS) from thIn -> thOut
-          for (let i = 0; i <= nArc; i++) {
-            const th = thIn + (thOut - thIn) * (i / nArc);
-            const u = sgn * rInS * Math.sin(th);
-            const v = vCenter + rInS * Math.cos(th);
-            if (i === 0) ctx.moveTo(toX(u), toY(v));
-            else ctx.lineTo(toX(u), toY(v));
+        if (cDef.sliceContoursStl) {
+          // Smooth continuous CAD-accurate envelope contour (tracks major vs minor axis automatically at any rotation)
+          const alongMajor = Math.abs(uxDotX) >= Math.abs(uxDotY);
+          const contours = alongMajor ? cDef.sliceContoursStl.transverse : cDef.sliceContoursStl.meridional;
+          for (const sgn of [-1, 1]) {
+            for (const poly of contours) {
+              ctx.beginPath();
+              poly.forEach(([rhoStl, zStl], idx) => {
+                const u = sgn * rhoStl;
+                const v = zStl + vCenter;
+                if (idx === 0) ctx.moveTo(toX(u), toY(v));
+                else ctx.lineTo(toX(u), toY(v));
+              });
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+            }
           }
+        } else {
+          const rInS = cDef.innerRadiusStlMm;
+          const rOutS = cDef.outerRadiusStlMm;
+          const rMid = 0.5 * (rInS + rOutS);
+          const rCap = 0.5 * (rOutS - rInS); // ~0.94 mm rounded fillet radius matching 3D-printed Conformer rim
 
-          // 2. Smooth semicircular outer rim fillet around (rMid, thOut)
-          const uOutC = sgn * rMid * Math.sin(thOut);
-          const vOutC = vCenter + rMid * Math.cos(thOut);
-          const rxO = sgn * Math.sin(thOut), ryO = Math.cos(thOut);   // radially outward
-          const txO = sgn * Math.cos(thOut), tyO = -Math.sin(thOut);  // tangentially outward (toward rim)
-          for (let i = 1; i <= nCap; i++) {
-            const a = (i / nCap) * Math.PI; // 0 (inner surface) -> pi/2 (outer rim tip) -> pi (outer surface)
-            const u = uOutC + rCap * (-Math.cos(a) * rxO + Math.sin(a) * txO);
-            const v = vOutC + rCap * (-Math.cos(a) * ryO + Math.sin(a) * tyO);
-            ctx.lineTo(toX(u), toY(v));
+          // Place rounded end-cap centers on rMid so inner rim starts at rHoleU and outer rim ends at rOuterU
+          const thIn = Math.asin(Math.min(0.92, (rHoleU + rCap * 0.85) / rMid));
+          const thOut = Math.asin(Math.min(0.95, Math.max(thIn + 0.08, (rOuterU - rCap * 0.85) / rMid)));
+
+          // Draw left & right smoothly rounded resin ring cross-section lobes flanking the open cornea
+          for (const sgn of [-1, 1]) {
+            ctx.beginPath();
+            const nArc = 18;
+            const nCap = 12;
+
+            // 1. Inner concave arc (rInS) from thIn -> thOut
+            for (let i = 0; i <= nArc; i++) {
+              const th = thIn + (thOut - thIn) * (i / nArc);
+              const u = sgn * rInS * Math.sin(th);
+              const v = vCenter + rInS * Math.cos(th);
+              if (i === 0) ctx.moveTo(toX(u), toY(v));
+              else ctx.lineTo(toX(u), toY(v));
+            }
+
+            // 2. Smooth semicircular outer rim fillet around (rMid, thOut)
+            const uOutC = sgn * rMid * Math.sin(thOut);
+            const vOutC = vCenter + rMid * Math.cos(thOut);
+            const rxO = sgn * Math.sin(thOut), ryO = Math.cos(thOut);
+            const txO = sgn * Math.cos(thOut), tyO = -Math.sin(thOut);
+            for (let i = 1; i <= nCap; i++) {
+              const a = (i / nCap) * Math.PI;
+              const u = uOutC + rCap * (-Math.cos(a) * rxO + Math.sin(a) * txO);
+              const v = vOutC + rCap * (-Math.cos(a) * ryO + Math.sin(a) * tyO);
+              ctx.lineTo(toX(u), toY(v));
+            }
+
+            // 3. Outer convex arc (rOutS) from thOut -> thIn
+            for (let i = 1; i <= nArc; i++) {
+              const th = thOut - (thOut - thIn) * (i / nArc);
+              const u = sgn * rOutS * Math.sin(th);
+              const v = vCenter + rOutS * Math.cos(th);
+              ctx.lineTo(toX(u), toY(v));
+            }
+
+            // 4. Smooth semicircular inner corneal-opening rim fillet around (rMid, thIn)
+            const uInC = sgn * rMid * Math.sin(thIn);
+            const vInC = vCenter + rMid * Math.cos(thIn);
+            const rxI = sgn * Math.sin(thIn), ryI = Math.cos(thIn);
+            const txI = -sgn * Math.cos(thIn), tyI = Math.sin(thIn);
+            for (let i = 1; i < nCap; i++) {
+              const a = (i / nCap) * Math.PI;
+              const u = uInC + rCap * (Math.cos(a) * rxI + Math.sin(a) * txI);
+              const v = vInC + rCap * (Math.cos(a) * ryI + Math.sin(a) * tyI);
+              ctx.lineTo(toX(u), toY(v));
+            }
+
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
           }
-
-          // 3. Outer convex arc (rOutS) from thOut -> thIn
-          for (let i = 1; i <= nArc; i++) {
-            const th = thOut - (thOut - thIn) * (i / nArc);
-            const u = sgn * rOutS * Math.sin(th);
-            const v = vCenter + rOutS * Math.cos(th);
-            ctx.lineTo(toX(u), toY(v));
-          }
-
-          // 4. Smooth semicircular inner corneal-opening rim fillet around (rMid, thIn)
-          const uInC = sgn * rMid * Math.sin(thIn);
-          const vInC = vCenter + rMid * Math.cos(thIn);
-          const rxI = sgn * Math.sin(thIn), ryI = Math.cos(thIn);     // radially outward
-          const txI = -sgn * Math.cos(thIn), tyI = Math.sin(thIn);    // tangentially inward (toward cornea hole)
-          for (let i = 1; i < nCap; i++) {
-            const a = (i / nCap) * Math.PI; // 0 (outer surface) -> pi/2 (cornea rim tip) -> pi (inner surface)
-            const u = uInC + rCap * (Math.cos(a) * rxI + Math.sin(a) * txI);
-            const v = vInC + rCap * (Math.cos(a) * ryI + Math.sin(a) * tyI);
-            ctx.lineTo(toX(u), toY(v));
-          }
-
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
         }
         ctx.restore();
       } else {
@@ -1777,6 +1888,121 @@ export class MeridionalSliceCanvas {
       ctx.stroke();
       ctx.restore();
       }
+    }
+
+    // 6b. Detailed Conjunctival Target Anatomy (semi-transparent thick bands wrapping around Conformer when Eyelid is ON)
+    //     - Yellow : Bulbar conjunctiva (Limbus -> outer sclera under Conformer)
+    //     - Rose   : Conjunctival fornix (U-turn cul-de-sac wrapping around outer rim of Conformer)
+    //     - Green  : Palpebral conjunctiva (inner eyelid lining over Conformer -> lid margin in front of Cornea)
+    if (showEyelid && showLayer('plaque', true)) {
+      const cDef = getCustomPlaqueDef(doseField.customPlaqueId);
+      const is2025 = cDef.id === 'conformer2025';
+      const vOff = cDef.seatOffsetZMm;
+      const bandW = Math.max(3.6, Math.min(6.0, 0.42 * scale));
+
+      // Smooth quadratic midpoint spline for silky-smooth anatomical bands
+      const drawBand = (ptsUV, strokeStyle) => {
+        if (ptsUV.length < 2) return;
+        ctx.beginPath();
+        ctx.moveTo(toX(ptsUV[0][0]), toY(ptsUV[0][1]));
+        if (ptsUV.length === 2) {
+          ctx.lineTo(toX(ptsUV[1][0]), toY(ptsUV[1][1]));
+        } else {
+          for (let i = 1; i < ptsUV.length - 1; i++) {
+            const mx = 0.5 * (ptsUV[i][0] + ptsUV[i + 1][0]);
+            const my = 0.5 * (ptsUV[i][1] + ptsUV[i + 1][1]);
+            ctx.quadraticCurveTo(toX(ptsUV[i][0]), toY(ptsUV[i][1]), toX(mx), toY(my));
+          }
+          const last = ptsUV[ptsUV.length - 1];
+          ctx.lineTo(toX(last[0]), toY(last[1]));
+        }
+        ctx.strokeStyle = strokeStyle;
+        ctx.lineWidth = bandW;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+      };
+
+      ctx.save();
+      for (const sgn of [-1, 1]) {
+        if (is2025) {
+          // Conformer2025 (flared 2-row): follows exact OUTER perimeter of the STL contour (zero overlap inside resin!)
+          const alongMajor = Math.abs(uxDotX) >= Math.abs(uxDotY);
+          const rimCx = alongMajor ? 13.02 : 12.02;
+          const rimCy = alongMajor ? 6.45 : 6.70;
+          const rimR = 1.05;
+          // Yellow: Bulbar conjunctiva hugging inner concave sclera surface
+          const bulbarPts = [
+            [sgn * 6.0, 10.39], [sgn * 7.2, 9.58], [sgn * 8.4, 8.55], [sgn * 9.5, 7.30],
+            [sgn * 10.8, 6.20], [sgn * (rimCx - 0.35), rimCy - rimR * 0.96]
+          ];
+          // Rose: Conjunctival fornix smoothly hugging ONLY the outer rounded rim (-105 deg -> +72 deg, strictly outside!)
+          const fornixPts = [];
+          for (let i = 0; i <= 14; i++) {
+            const a = (-105 + (177 * i) / 14) * DEG2RAD;
+            fornixPts.push([sgn * (rimCx + rimR * Math.cos(a)), rimCy + rimR * Math.sin(a)]);
+          }
+          const fEnd = fornixPts[fornixPts.length - 1];
+          // Green: Palpebral conjunctiva gliding strictly along the OUTSIDE of the conical dome -> over Cornea apex
+          const palpebralPts = alongMajor
+            ? [
+                fEnd, [sgn * 12.40, 7.82], [sgn * 11.45, 8.55], [sgn * 10.55, 9.35],
+                [sgn * 9.60, 10.25], [sgn * 8.60, 11.15], [sgn * 7.65, 11.78],
+                [sgn * 5.60, 12.60], [sgn * 3.00, 13.28], [sgn * 0.30, 13.52]
+              ]
+            : [
+                fEnd, [sgn * 11.65, 8.20], [sgn * 10.85, 9.00], [sgn * 10.00, 9.88],
+                [sgn * 9.05, 10.78], [sgn * 8.05, 11.55], [sgn * 7.40, 11.82],
+                [sgn * 5.60, 12.60], [sgn * 3.00, 13.28], [sgn * 0.30, 13.52]
+              ];
+          drawBand(bulbarPts, 'rgba(234, 179, 8, 0.56)');      // Yellow: Bulbar conjunctiva
+          drawBand(fornixPts, 'rgba(225, 29, 72, 0.52)');      // Rose/Red: Conjunctival fornix
+          drawBand(palpebralPts, 'rgba(16, 185, 129, 0.52)');  // Green: Palpebral conjunctiva
+        } else {
+          // Conformer2022 (spherical 1-row): hugs R_in=14.12 -> rounded outer rim -> R_out=16.0 -> cornea apex
+          const semiA = cDef.outerMajorMm * 0.5;
+          const semiB = cDef.outerMinorMm * 0.5;
+          const uNorm = Math.hypot(uxDotX, uxDotY) || 1;
+          const rOuterU = 1 / Math.hypot((uxDotX / uNorm) / semiA, (uxDotY / uNorm) / semiB);
+          const rIn = cDef.innerRadiusStlMm;
+          const rOut = cDef.outerRadiusStlMm;
+          const rMid = 0.5 * (rIn + rOut);
+          const rCap = 0.5 * (rOut - rIn) + 0.22;
+          const thStart = Math.asin(Math.min(0.92, 6.1 / rIn));
+          const thFornixStart = Math.asin(Math.min(0.94, (rOuterU - 1.4) / rIn));
+          const thOut = Math.asin(Math.min(0.95, (rOuterU - 0.85) / rMid));
+
+          const bulbarPts = [];
+          for (let i = 0; i <= 10; i++) {
+            const th = thStart + (thFornixStart - thStart) * (i / 10);
+            bulbarPts.push([sgn * (rIn - 0.12) * Math.sin(th), vOff + (rIn - 0.12) * Math.cos(th)]);
+          }
+          const fornixPts = [bulbarPts[bulbarPts.length - 1]];
+          const uC = sgn * rMid * Math.sin(thOut), vC = vOff + rMid * Math.cos(thOut);
+          const rxO = sgn * Math.sin(thOut), ryO = Math.cos(thOut);
+          const txO = sgn * Math.cos(thOut), tyO = -Math.sin(thOut);
+          for (let i = 0; i <= 10; i++) {
+            const a = (i / 10) * Math.PI;
+            fornixPts.push([
+              uC + rCap * (-Math.cos(a) * rxO + Math.sin(a) * txO),
+              vC + rCap * (-Math.cos(a) * ryO + Math.sin(a) * tyO)
+            ]);
+          }
+          const palpebralPts = [fornixPts[fornixPts.length - 1]];
+          const thInOut = Math.asin(Math.min(0.92, 7.6 / rOut));
+          for (let i = 1; i <= 10; i++) {
+            const th = thOut - (thOut - thInOut) * (i / 10);
+            palpebralPts.push([sgn * (rOut + 0.18) * Math.sin(th), vOff + (rOut + 0.18) * Math.cos(th)]);
+          }
+          // Smooth bridge over anterior cornea to closed lid margin at u = 0
+          palpebralPts.push([sgn * 5.2, 12.95], [sgn * 2.6, 13.42], [sgn * 0.3, 13.55]);
+
+          drawBand(bulbarPts, 'rgba(234, 179, 8, 0.56)');      // Yellow: Bulbar conjunctiva
+          drawBand(fornixPts, 'rgba(225, 29, 72, 0.50)');      // Rose/Red: Conjunctival fornix
+          drawBand(palpebralPts, 'rgba(16, 185, 129, 0.52)');  // Green: Palpebral conjunctiva
+        }
+      }
+      ctx.restore();
     }
 
     // True 2D Cutting-Plane Cutout Boundaries for I-125 Seeds (only seeds physically intersected by this plane!)
@@ -1947,8 +2173,9 @@ export class MeridionalSliceCanvas {
         const cDef = getCustomPlaqueDef(doseField.customPlaqueId);
         const rInS = cDef.innerRadiusStlMm;
         const vCenter = cDef.seatOffsetZMm;
-        const ringRho = isTransverse ? 10.55 : 9.15;
-        const th = Math.asin(Math.min(0.95, ringRho / cDef.seedRadiusStlMm));
+        const th = isTransverse
+          ? (cDef.rxThetaHorizRad || Math.asin(Math.min(0.95, 10.55 / cDef.seedRadiusStlMm)))
+          : (cDef.rxThetaVertRad || Math.asin(Math.min(0.95, 9.15 / cDef.seedRadiusStlMm)));
 
         const rxSlotIdSet = new Set(
           (Array.isArray(params.customRxPoints) && params.customRxPoints.length > 0)
@@ -1960,11 +2187,11 @@ export class MeridionalSliceCanvas {
         const posSgn = isTransverse ? (xDot >= 0 ? 1 : -1) : (yDot >= 0 ? 1 : -1);
 
         // Determine which side(s) of this slice should display an Rx marker
-        // Slot #4 = 3:00 (+X), Slot #10 = 9:00 (-X); Slot #1 = 12:00 (+Y), Slot #7 = 6:00 (-Y)
+        const cardIds = cDef.cardinalSlotIds || { '3:00': 4, '9:00': 10, '12:00': 1, '6:00': 7 };
         const sidesToDraw = [];
         if (isAvgTarget) {
-          const posActive = isTransverse ? rxSlotIdSet.has(4) : rxSlotIdSet.has(1);
-          const negActive = isTransverse ? rxSlotIdSet.has(10) : rxSlotIdSet.has(7);
+          const posActive = isTransverse ? rxSlotIdSet.has(cardIds['3:00']) : rxSlotIdSet.has(cardIds['12:00']);
+          const negActive = isTransverse ? rxSlotIdSet.has(cardIds['9:00']) : rxSlotIdSet.has(cardIds['6:00']);
           if (posActive) sidesToDraw.push({ sgnU: posSgn, withLabel: true });
           if (negActive) sidesToDraw.push({ sgnU: -posSgn, withLabel: !posActive });
         } else {

@@ -375,8 +375,8 @@
                       data-tip-title="Standard COMS Eye Plaque"
                       data-tip-sub="10–22 mm Round &amp; Notched gold-backed COMS plaques (Silastic carrier)">COMS Plaque</button>
               <button data-pmode="custom"
-                      data-tip-title="Custom 3D-Printed Plaque (Conformer)"
-                      data-tip-sub="Anterior BioMed Clear resin conformer with 14 mm corneal opening &amp; 12 STL seed slots">Custom (Conformer)</button>
+                      data-tip-title="Custom 3D-Printed Eye Plaque"
+                      data-tip-sub="Anterior BioMed Clear resin custom applicators (Conformer2022 12-seed / Conformer2025 20-seed 2-row)">Custom Plaque</button>
             </div>
           </div>
 
@@ -411,13 +411,14 @@
           </div>
 
           <div id="customPlaqueControls" class="hidden">
-            <div class="custom-plaque-badge">
-              <strong>BioMed Clear Resin</strong> · 23.9 × 21.0 mm · 14 mm Corneal Opening · No Gold Backing (TG-43U1)
+            <div class="custom-plaque-badge" id="customPlaqueBadge">
+              <strong>BioMed Clear Resin</strong> · 23.9 × 21.0 mm · 14.0 mm Corneal Opening · No Gold Backing (TG-43U1)
             </div>
             <div class="form-row" style="margin-bottom:7px;">
               <label for="customPlaqueSelect">Custom Applicator (STL)</label>
               <select id="customPlaqueSelect">
                 <option value="conformer09" selected>Conformer2022 — 12-Seed Ring (Anterior Conjunctival)</option>
+                <option value="conformer2025">Conformer2025 — 20-Seed 2-Row (Anterior Conjunctival)</option>
               </select>
             </div>
             <div class="form-row" style="margin-bottom:0;">
@@ -579,11 +580,24 @@
           <div class="subcol-box physics-model-subcard">
             <div class="sub-section-title">Physics Calculation Model</div>
             <div class="physics-sub-grid">
-              <div class="form-row" style="margin-bottom:0;">
-                <label>Seed Coordinates</label>
-                <div class="segmented segmented-full" id="datasetToggle">
-                  <button data-dataset="ps" class="active">PS (Plaque Simulator)</button>
-                  <button data-dataset="tg129">AAPM TG-129</button>
+              <div style="display:flex; flex-direction:column; gap:7px;">
+                <div class="form-row" style="margin-bottom:0;">
+                  <label>Seed Coordinates</label>
+                  <div class="segmented segmented-full" id="datasetToggle">
+                    <button data-dataset="ps" class="active">PS (Plaque Simulator)</button>
+                    <button data-dataset="tg129">AAPM TG-129</button>
+                  </div>
+                </div>
+                <div class="form-row" style="margin-bottom:0;">
+                  <label>TG-43 Source Approximation</label>
+                  <div class="segmented segmented-full" id="modelToggle">
+                    <button data-model="line" class="active"
+                            data-tip-title="AAPM TG-43U1 2D Line-Source"
+                            data-tip-sub="Uses exact 3D seed axis orientation, G_L(r,θ), g_L(r), and 2D anisotropy F(r,θ)">2D Line-Source</button>
+                    <button data-model="point"
+                            data-tip-title="AAPM TG-43U1 1D Point-Source"
+                            data-tip-sub="Isotropic point-source approximation: G_P(r) = 1/r², g_P(r), F = 1.0">1D Point-Source</button>
+                  </div>
                 </div>
               </div>
               <div class="source-spec-box" style="margin-top:0;">
@@ -658,6 +672,11 @@
               <button data-tshape="mushroom">Mushroom</button>
             </div>
           </div>
+          <button class="chip active hidden" id="toggleEyelidBtn"
+                  data-tip-title="Closed Eyelid &amp; Periocular Dose"
+                  data-tip-sub="Show reference closed eyelid anatomy and extend conjunctival dose wash / isodoses outside the globe (Custom Plaque mode)">
+            Eyelid
+          </button>
           <button class="chip active" id="toggleComsPtsBtn"
                   data-tip-title="COMS Central-Axis Points"
                   data-tip-sub="Show/hide the 6 color-coded COMS reference points &amp; shared legend on both 2D slices">
