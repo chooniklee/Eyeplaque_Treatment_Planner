@@ -314,11 +314,12 @@ export async function generateComsPdfReport({
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.8);
   doc.setTextColor(51, 65, 85);
+  const notchHcfNote = (!isCustom && state.isNotched && state.plaqueSize >= 12) ? '; Round-plaque approx. for Notched' : '';
   const sec4Note = isCustom
     ? '*BioMed Clear Resin has no gold backing — water-equivalent TG-43U1 applies (TG-129 gold/Silastic HCF N/A).'
     : (state.medium === 'tg129_het'
-      ? '*TG-129 Heterogeneity-Corrected Dose (Model 6711-based HCF: Silastic carrier + Modulay gold backing)'
-      : `*TG-129 Heterogeneity corrected dose (Model 6711-based HCF) @ Rx (${plan.rxDepthMm.toFixed(1)} mm) is ${plan.comsPointsHet.rx.toFixed(1)} Gy (${plan.hetVsTg43Pct.toFixed(1)}% vs TG-43U1)`);
+      ? `*EGSnrc Heterogeneity-Corrected Dose (IAI-125A, ${state.plaqueSize} mm COMS; Lee/Kim 2024: Modulay + Silastic + Interseed${notchHcfNote})`
+      : `*IAI-125A EGSnrc Hetero dose (Lee/Kim 2024, ${state.plaqueSize} mm${notchHcfNote}) @ Rx (${plan.rxDepthMm.toFixed(1)} mm): ${plan.comsPointsHet.rx.toFixed(1)} Gy (${plan.hetVsTg43Pct.toFixed(1)}% vs TG-43U1)`);
   doc.text(sec4Note, margin + 1, y);
 
   // 5. Clinical QA Sign-Off Boxes
@@ -532,7 +533,7 @@ export async function generateComsPdfReport({
     snapshots.imgPdd,
     isCustom
       ? 'Depth-Dose Through Rx Point & Eye Center (TG-43U1 · BioMed Clear Resin)'
-      : 'Central-Axis Depth-Dose: TG-43U1 vs TG-129 Hetero (6711-based)'
+      : 'Central-Axis Depth-Dose: TG-43U1 vs EGSnrc Hetero (IAI-125A, Lee/Kim 2024)'
   );
 
   const blob = doc.output('blob');

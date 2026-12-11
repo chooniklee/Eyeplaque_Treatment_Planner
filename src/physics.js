@@ -63,11 +63,22 @@ export const F_TABLE = {
   ]
 };
 
-// Published AAPM TG-129 / Thomson et al. MC central-axis heterogeneity ratio (D_het / D_TG43)
-// for COMS I-125 plaques (Silastic carrier + Modulay gold alloy backing) vs depth z (mm from inner sclera)
+// Published EGSnrc (egs_brachy) central-axis heterogeneity correction factors (HCF = D_hetero / D_TG43U1)
+// specifically for IsoAid Advantage IAI-125A seeds in fully loaded 10–22 mm COMS plaques
+// (Modulay gold-alloy backing + Silastic insert + interseed attenuation).
+// Source: Lee YC, Nik Akhtar M, Kim Y, Jung JW. Brachytherapy 23(3):377–386 (2024), Table 3.
 export const TG129_HET_DEPTH_TABLE = {
-  zMm:   [-1.0,  0.0,  1.0,  2.0,  3.0,  5.0,  7.0, 10.0, 15.0, 22.0],
-  ratio: [0.885, 0.892, 0.898, 0.900, 0.899, 0.895, 0.887, 0.875, 0.858, 0.840]
+  zMm: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 15, 20, 22],
+  bySize: {
+    10: [0.888, 0.897, 0.897, 0.894, 0.888, 0.882, 0.875, 0.867, 0.862, 0.855, 0.850, 0.844, 0.828, 0.809, 0.802],
+    12: [0.875, 0.886, 0.889, 0.889, 0.884, 0.881, 0.874, 0.870, 0.863, 0.858, 0.851, 0.847, 0.831, 0.816, 0.813],
+    14: [0.868, 0.880, 0.883, 0.884, 0.881, 0.878, 0.872, 0.868, 0.866, 0.861, 0.856, 0.852, 0.833, 0.818, 0.809],
+    16: [0.851, 0.869, 0.877, 0.880, 0.879, 0.877, 0.873, 0.868, 0.866, 0.861, 0.854, 0.852, 0.835, 0.820, 0.814],
+    18: [0.853, 0.865, 0.872, 0.876, 0.876, 0.873, 0.869, 0.867, 0.864, 0.859, 0.857, 0.850, 0.836, 0.812, 0.812],
+    20: [0.848, 0.862, 0.869, 0.872, 0.872, 0.871, 0.871, 0.868, 0.865, 0.861, 0.858, 0.849, 0.834, 0.821, 0.814],
+    22: [0.853, 0.864, 0.868, 0.870, 0.870, 0.870, 0.866, 0.866, 0.865, 0.858, 0.854, 0.851, 0.838, 0.815, 0.814]
+  },
+  ratio: [0.851, 0.869, 0.877, 0.880, 0.879, 0.877, 0.873, 0.868, 0.866, 0.861, 0.854, 0.852, 0.835, 0.820, 0.814]
 };
 
 export const PLAQUE_SIZES = [10, 12, 14, 16, 18, 20, 22];
@@ -370,11 +381,14 @@ export function calculate_F(rCm, thetaDeg, isPoint = false) {
 }
 
 /**
- * Published TG-129 MC heterogeneity factor (Silastic + Modulay Gold Backing) vs depth z (mm).
+ * Published EGSnrc (egs_brachy) central-axis heterogeneity correction factor (HCF)
+ * for IsoAid IAI-125A COMS plaques (Modulay gold backing + Silastic insert + interseed)
+ * vs depth z (mm from inner sclera) and COMS plaque diameter (10–22 mm).
+ * Ref: Lee YC, Nik Akhtar M, Kim Y, Jung JW. Brachytherapy 23(3):377–386 (2024), Table 3.
  */
-export function interpolateTg129HetFactor(zMm) {
+export function interpolateTg129HetFactor(zMm, plaqueSize = 16) {
   const zs = TG129_HET_DEPTH_TABLE.zMm;
-  const rs = TG129_HET_DEPTH_TABLE.ratio;
+  const rs = TG129_HET_DEPTH_TABLE.bySize[plaqueSize] || TG129_HET_DEPTH_TABLE.ratio;
   if (zMm <= zs[0]) return rs[0];
   if (zMm >= zs[zs.length - 1]) return rs[rs.length - 1];
   let i = 0;
@@ -594,7 +608,7 @@ export class ComsDoseField {
   sampleRateGyPerHPerU(xMm, yMm, zMm, forceMedium = null) {
     const useHet = this.isCustom ? false : (forceMedium ? forceMedium === 'tg129_het' : this.isHet);
     let sumCGy = 0;
-    const hetDepthFactor = useHet ? interpolateTg129HetFactor(zMm) : 1.0;
+    const hetDepthFactor = useHet ? interpolateTg129HetFactor(zMm, this.size) : 1.0;
 
     for (let i = 0; i < this.activeSeeds.length; i++) {
       const s = this.activeSeeds[i];
@@ -613,7 +627,7 @@ export class ComsDoseField {
    * Detailed seed-by-seed breakdown at a target point (e.g., Rx point) for Physics 2nd Check table.
    */
   evaluateSeedBreakdown(xMm, yMm, zMm, seedActivityU, tEffHours) {
-    const hetDepthFactor = this.isHet ? interpolateTg129HetFactor(zMm) : 1.0;
+    const hetDepthFactor = this.isHet ? interpolateTg129HetFactor(zMm, this.size) : 1.0;
     const rows = [];
     let totalGy = 0;
 

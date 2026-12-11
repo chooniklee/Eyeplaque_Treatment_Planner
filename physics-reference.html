@@ -325,15 +325,15 @@
       <div class="table-wrap" id="fTableWrap"></div>
     </section>
 
-    <!-- 3. TG-129 Central-Axis HCF -->
+    <!-- 3. EGSnrc / TG-129 Central-Axis HCF (IsoAid IAI-125A, 10–22 mm) -->
     <section class="card" id="sec-tg129">
       <h2>
-        <span>3. AAPM TG-129 Central-Axis Heterogeneity Correction Factors (HCF)</span>
-        <span class="badge-live">Model 6711-Based Reference</span>
+        <span>3. COMS Central-Axis Heterogeneity Correction Factors (HCF) — IsoAid IAI-125A</span>
+        <span class="badge-live">EGSnrc / egs_brachy · Lee &amp; Kim (2024)</span>
       </h2>
       <div class="table-wrap" id="tg129HcfWrap"></div>
       <div class="note-box">
-        <strong>Physics Scope &amp; Model Basis:</strong> All 3D dose distributions, isodose contours, DVHs, and prescription calculations in this TPS use exact homogeneous-water <strong>AAPM TG-43U1 2D Line-Source</strong> superposition. The TG-129 central-axis heterogeneity ratio (<code>D_hetero / D_TG43U1</code>) is provided strictly as a <strong>central-axis reference comparison</strong> accounting for the COMS Silastic carrier and Modulay gold-alloy backing. Tabulated values are based on AAPM TG-129 Monte Carlo benchmarks for silver-marker <sup>125</sup>I (Model 6711); subsequent <code>egs_brachy</code> MC studies modeling IsoAid IAI-125A directly (Lee et al. 2024; Kim et al. 2024) confirm central-axis HCF agreement within ~1% due to the shared titanium-encapsulated silver-rod photon spectrum.
+        <strong>Physics Scope &amp; Monte Carlo Basis:</strong> All 3D dose distributions, isodose contours, DVHs, and prescription calculations in this TPS use exact homogeneous-water <strong>AAPM TG-43U1</strong> superposition (consistent with AAPM TG-221 dual-reporting guidelines). The plaque-size-specific central-axis heterogeneity correction factor (<code>HCF = D_hetero / D_TG43U1</code>) is interpolated directly from <strong>Lee, Nik Akhtar, Kim &amp; Jung (<em>Brachytherapy</em> 2024, Table 3)</strong> using <strong>EGSnrc (<code>egs_brachy</code> v0.9.1)</strong> simulations (10<sup>10</sup> histories, &lt;0.5% statistical uncertainty) explicitly modeling <strong>IsoAid Advantage IAI-125A</strong> seeds in fully loaded 10–22 mm standard Round COMS plaques with Modulay gold-alloy backing, Silastic silicone insert, and interseed attenuation. Sensitivity decomposition (<em>J. Contemp. Brachytherapy</em> 2024) shows that the <strong>Silastic insert</strong> dominates at shallow depths ≤ 5 mm (9.5–13.8% reduction), both <strong>Modulay backing + Silastic</strong> contribute at deeper depths &gt; 5 mm (12.2–19.0%), and <strong>interseed attenuation</strong> is minor (≤ 1.7%). <em>Note on Notched Plaques:</em> Published Table 3 HCFs are derived for standard fully loaded Round COMS plaques and are applied here as a central-axis reference approximation for Notched COMS plaques (the omitted rim seed is explicitly excluded in TG-43U1, while notch-specific gold-lip cutout geometry is not separately MC-modeled).
       </div>
     </section>
 
@@ -531,8 +531,8 @@
         <li><strong>Rivard MJ, Coursey BM, DeWerd LA, et al.</strong> Update of AAPM Task Group No. 43 Report: A revised AAPM protocol for brachytherapy dose calculations (TG-43U1). <em>Med. Phys.</em> 2004;31(3):633–674.</li>
         <li><strong>Chiu-Tsao ST, Astrahan MA, Finger PT, et al.</strong> Dosimetry of <sup>125</sup>I and <sup>103</sup>Pd COMS eye plaques for intraocular tumors: Report of Task Group 129 by the AAPM and ABS. <em>Med. Phys.</em> 2012;39(10):6161–6184.</li>
         <li><strong>American Brachytherapy Society — Ophthalmic Oncology Task Force.</strong> The American Brachytherapy Society consensus guidelines for plaque brachytherapy of uveal melanoma and retinoblastoma. <em>Brachytherapy.</em> 2014;13(1):1–14.</li>
-        <li><strong>Lee YC, et al.</strong> Sensitivity of contributing factors to heterogeneity corrections in dosimetry of ocular brachytherapy using iodine-125 COMS plaques (<code>egs_brachy</code>, IsoAid IAI-125A). <em>J. Contemp. Brachytherapy.</em> 2024; doi:10.5114/jcb.2024.144232.</li>
-        <li><strong>Kim Y, et al.</strong> A practical method of estimating medium-heterogeneity corrected dose without a Monte Carlo calculation in ocular brachytherapy using <sup>125</sup>I COMS plaques. <em>Brachytherapy.</em> 2024; doi:10.1016/j.brachy.2024.01.001.</li>
+        <li><strong>Lee YC, Nik Akhtar M, Kim Y, Jung JW.</strong> A practical method of estimating medium-heterogeneity corrected dose without a Monte Carlo calculation in ocular brachytherapy using <sup>125</sup>I COMS plaques (<code>egs_brachy</code>, IsoAid Advantage IAI-125A, 10–22 mm Table 3). <em>Brachytherapy.</em> 2024;23(3):377–386. <a href="https://doi.org/10.1016/j.brachy.2024.01.001" target="_blank" rel="noopener noreferrer">doi:10.1016/j.brachy.2024.01.001 ↗</a> (PMID: <a href="https://pubmed.ncbi.nlm.nih.gov/38336557/" target="_blank" rel="noopener noreferrer">38336557 ↗</a>).</li>
+        <li><strong>Lee YC, Nik Akhtar M, Kim Y, Jung JW.</strong> Sensitivity of contributing factors to heterogeneity corrections in dosimetry of ocular brachytherapy using iodine-125 COMS plaques (<code>egs_brachy</code>, IsoAid Advantage IAI-125A). <em>J. Contemp. Brachytherapy.</em> 2024;16(5):371–382. <a href="https://doi.org/10.5114/jcb.2024.144232" target="_blank" rel="noopener noreferrer">doi:10.5114/jcb.2024.144232 ↗</a>.</li>
         <li><strong>Astrahan MA, Luxton G, Jozsef G, Liggett PE, Petrovich Z.</strong> Optimization of <sup>125</sup>I ophthalmic plaque brachytherapy (Retinal Polar Diagram &amp; Plaque Simulator geometry). <em>Med. Phys.</em> 1990/1993; <a href="https://www.eyephysics.com/PS/PS5/UserGuide/References/HTML/MP93/MP93.html" target="_blank" rel="noopener noreferrer">Eye Physics Reference ↗</a>.</li>
         <li><strong>Matrosic C, Kronenberg M, Lam K, Demirci H, Hayman J, Lee C.</strong> Development and clinical implementation of a 3D-printed custom eye plaque (Conformer2022) for post-operative conjunctival melanoma brachytherapy. <em>AAPM Annual Meeting Abstract</em>, Univ. of Michigan, 2023.</li>
         <li><strong>Matrosic CK, Kronenberg S, Demirci H, Hayman JA, Han H, Lee C.</strong> A novel 3D-printed brachytherapy applicator and Monte Carlo model for the treatment of conjunctival tumors (Conformer2025). <em>Brachytherapy.</em> 2024; <a href="https://doi.org/10.1016/j.brachy.2024.07.004" target="_blank" rel="noopener noreferrer">doi:10.1016/j.brachy.2024.07.004 ↗</a> (PMID: <a href="https://pubmed.ncbi.nlm.nih.gov/39181747/" target="_blank" rel="noopener noreferrer">39181747 ↗</a>).</li>
@@ -614,24 +614,26 @@
       </table>
     `;
 
-    // 3. TG-129 Central-Axis HCF
+    // 3. EGSnrc / TG-129 Central-Axis HCF (IsoAid IAI-125A, 10–22 mm × 15 depths, Lee/Kim 2024 Table 3)
+    const hcfDepthLabels = { 0: '0 (inner sclera)', 5: '5 (Rx depth)', 11: '11 (eye center)', 22: '22 (opp. retina)' };
     document.getElementById('tg129HcfWrap').innerHTML = `
       <table>
         <thead>
           <tr>
-            <th class="left">Depth z from Inner Sclera (mm)</th>
-            ${TG129_HET_DEPTH_TABLE.zMm.map((z) => `<th>${z.toFixed(1)}</th>`).join('')}
+            <th class="left">Depth z (mm)</th>
+            ${PLAQUE_SIZES.map((sz) => `<th>${sz} mm</th>`).join('')}
           </tr>
         </thead>
         <tbody>
-          <tr>
-            <td class="left"><strong>HCF (D_hetero / D_TG43U1)</strong></td>
-            ${TG129_HET_DEPTH_TABLE.ratio.map((r) => `<td><strong>${r.toFixed(3)}</strong></td>`).join('')}
-          </tr>
-          <tr>
-            <td class="left" style="color:#475569;">Relative Difference vs TG-43U1</td>
-            ${TG129_HET_DEPTH_TABLE.ratio.map((r) => `<td style="color:#475569;">${((r - 1) * 100).toFixed(1)}%</td>`).join('')}
-          </tr>
+          ${TG129_HET_DEPTH_TABLE.zMm.map((z, idx) => `
+            <tr${z === 5 ? ' style="background:#f0f9ff;"' : ''}>
+              <td class="left"><strong>${hcfDepthLabels[z] || z}</strong></td>
+              ${PLAQUE_SIZES.map((sz) => {
+                const v = TG129_HET_DEPTH_TABLE.bySize[sz][idx];
+                return `<td>${z === 5 ? `<strong>${v.toFixed(3)}</strong>` : v.toFixed(3)}</td>`;
+              }).join('')}
+            </tr>
+          `).join('')}
         </tbody>
       </table>
     `;

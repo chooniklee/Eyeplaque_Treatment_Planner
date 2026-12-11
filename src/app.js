@@ -743,7 +743,7 @@ function updateReadouts(plan, subs) {
       $('pddChartTitle').textContent = 'Depth-Dose Through Rx Point & Eye Center (TG-43U1)';
     }
   } else {
-    note.textContent = `TG-129 Heterogeneity corrected dose (6711-based) @ Rx depth is ${plan.comsPointsHet.rx.toFixed(1)} Gy (${plan.hetVsTg43Pct.toFixed(1)}% vs TG-43U1)`;
+    note.textContent = `IAI-125A EGSnrc Heterogeneity-corrected dose (Lee/Kim 2024, ${state.plaqueSize} mm) @ Rx depth is ${plan.comsPointsHet.rx.toFixed(1)} Gy (${plan.hetVsTg43Pct.toFixed(1)}% vs TG-43U1)`;
     if ($('pddChartTitle')) {
       $('pddChartTitle').textContent = 'Central-Axis Depth-Dose (TG-43U1 vs TG-129)';
     }

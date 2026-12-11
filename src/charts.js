@@ -2723,7 +2723,7 @@ export class PddChartCanvas {
       ctx.fillStyle = '#0284c7';
       ctx.fillText('— TG-43U1', pad.l + pw - 4, pad.t + 12);
       ctx.fillStyle = '#d97706';
-      ctx.fillText('--- TG-129 Hetero (6711-based)', pad.l + pw - 4, pad.t + 25);
+      ctx.fillText('--- EGSnrc Hetero (IAI-125A, Lee/Kim 2024)', pad.l + pw - 4, pad.t + 25);
     }
   }
 }
